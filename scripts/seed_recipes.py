@@ -164,7 +164,11 @@ RECIPES = [
 ]
 
 # ── Demo inventory quantities (only set if currently 0) ───────────────────────
-DEMO_INVENTORY = {
+# Grams, converted to 份 at write time using each item's own portion_weight_g.
+# `inventory.quantity` counts 份 — writing these gram figures into it directly
+# (which this script used to do) turned "600 g of broccoli" into "600 份", i.e.
+# ~300 kg, which then read as a huge overstock everywhere it was used.
+DEMO_INVENTORY_G = {
     # leafy_veg
     "西兰花": 600, "油菜": 450, "芥兰": 400, "茼蒿": 350, "四季豆": 500,
     "莴笋": 300, "豆苗": 500, "韭菜": 300, "黄瓜": 400, "茄子": 400,
@@ -233,15 +237,19 @@ def seed(skip_existing: bool = True) -> None:
 
     # ── Demo inventory quantities ────────────────────────────────────────────
     inv_updated = 0
-    for name, qty in DEMO_INVENTORY.items():
+    for name, grams in DEMO_INVENTORY_G.items():
         row = conn.execute(
-            "SELECT id, quantity FROM inventory WHERE name = ? AND item_type = 'quantity'",
+            "SELECT id, quantity, portion_weight_g FROM inventory "
+            "WHERE name = ? AND item_type = 'quantity'",
             (name,),
         ).fetchone()
         if row and (row["quantity"] is None or float(row["quantity"]) == 0):
+            portion_g = float(row["portion_weight_g"] or 200)
+            portions = max(0.5, round(grams / portion_g * 2) / 2)   # nearest 0.5 份
             conn.execute(
-                "UPDATE inventory SET quantity = ?, unit = 'g', updated_at = datetime('now','localtime') WHERE id = ?",
-                (qty, row["id"]),
+                "UPDATE inventory SET quantity = ?, unit = '份', "
+                "updated_at = datetime('now','localtime') WHERE id = ?",
+                (portions, row["id"]),
             )
             inv_updated += 1
 

@@ -589,7 +589,7 @@ condiment_ratio 折扣后实际摄入占比小得多，配额花在生抽老抽�
 
 成因是细分和总脂肪来自不同的 USDA 条目（`ai_fill_fat_detail.py` 按名字查细分，
 不校验与已有总脂肪是否同源）。已按各自 `en_name` 整条重取，**热量/蛋白/脂肪同源**，
-用 4-9-4 反推校验都对得上。全库现在零条这种值。
+用 4-9-4 反推校验都对得上。（当时漏了一条 `茄子`，见第 42 条 c；现在确实是零条。）
 
 排查中我一度只更新脂肪字段，结果 `猪颈肉` 变成「259 kcal + 12.4g 脂肪」——又一个
 自相矛盾。**改这类数据要整条覆盖，不要只改你关心的那几个字段。**
@@ -695,6 +695,141 @@ cornstarch`。
 如果当天已被手工编辑过会被覆盖。现在检测到已有记录时提示「营养记录已更新
 （覆盖今日原有记录）」而不是照旧显示「营养已记录」。
 
+### 42. 第三轮冷审查：启动时自毁的 migration、写入脚本、外食贯通（2026-08）
+
+这一轮重点扫了前两轮没读的部分（`views/recipes.py` 表单/详情、`db/init_db.py`、
+`scripts/` 下的写入脚本、`app.py`），外加把上一轮 11 个提交当作"别人写的新代码"复核。
+
+**a. 两条挂在 migration 里的无条件 UPDATE，每次启动都撤销用户/代码的写入**
+
+`migrate_database()` 在每个进程启动时跑一次，里面有两条不是"建表/加列"而是
+**改数据**的语句，而且没有任何"只跑一次"的守卫：
+
+| 步骤 | 语句 | 后果 |
+|---|---|---|
+| 7 | `SET condiment_ratio=1.0 WHERE condiment_ratio=0.25` | 用户把某道菜的调料摄入设成 **25%**（滑块 help 自己推荐"红烧/炖肉 15–25%"），下次重启被打回 100%，该菜调料按 **4×** 计 |
+| 3 | `SET unit='g' WHERE item_type='quantity' AND unit='份'` | 每次启动把 `add_item()` 写的 `'份'` 改回 `'g'`，第 34 条声称修好的东西从没生效过 |
+
+第 7 条是实锤：DB 里 `condiment_ratio` 有 0.2、0.3、0.15、0.1、0.35 各若干，
+**唯独 0.25 是 0 条**——正好是被扫掉的那个值。在 DB 副本上改成 0.25 跑一次
+migration，确认被重置。
+
+已删除步骤 7；步骤 3 改成正确方向（`→'份'`，与 `db/inventory.add_item` 一致），
+97 条 quantity 行现在都是 `'份'`。
+
+**教训：migration 里凡是 UPDATE 业务数据的语句，都要问一句"这个值用户会不会
+自己选"。一次性清洗写完就该删，留着它每次启动都在和用户抢方向盘。**
+
+**b. AI 入库 prompt 用的荤素词表，全系统没一处认识**
+
+`_AI_PARSE_PROMPT` 让 Gemini 输出 `"荤"/"素"/"荤素"`，而 `CATEGORIES_MEAT` 和
+`recommender._REQUIRED_CATS` 都是 `纯蛋白/半蛋白半素/纯素`。这类值进不了
+`cat_pools_hot` 的任何一个桶，也筛不出来。prompt 已对齐。
+
+连带修了**编辑菜谱会静默删掉不认识的分类**：`_prefill_form` 过滤掉白名单外的
+值，保存又从两个选择器重建 `category`，所以现存 7 条带 `荤菜` 的菜谱只要打开编辑
+页点一次保存，`荤菜` 就没了。现在存进 `rf_cat_other` 原样带回，并在表单里显示
+提示 + 一个「🧹 清除旧分类」按钮。
+
+**c. `local_nutrition.json` 与 SQLite 缓存的人工修正会各自漂移**
+
+缓存是 tier 1，**shadow** local json。第 36/38 条修 USDA 错配时只改了缓存：
+
+| | 缓存（今天生效） | local json（兜底层） |
+|---|---|---|
+| 淀粉 | 381 ✅ | **488**（旧错值）|
+| 胡萝卜 | 41 ✅ | **压根没有条目** |
+
+清一次缓存就退回错值。第 38 条修牛奶时写过"local_nutrition.json 一并改，否则清
+一次缓存就退回全脂"——**这条纪律只在牛奶那次执行了**。
+
+根治：新增 `utils/nutrition_lookup.upsert_local_entry()`，「🗄️ 食材库」的两个人工
+修正入口（`ingredient_fix_form` 和缓存库 `data_editor`）现在**同时写两层**
+（`views/nutrition._mirror_to_local`）。存量漂移用
+`scripts/repair_curated_drift.py` 修（幂等，可重跑）。同批修掉最后一条
+"细分之和 > 总脂肪"（茄子 0.497 vs 0.2 → 按 FDC 169228 改为 0.126）。
+
+**d. tier 2 缺 tier 3 那道空壳守卫，66 条全 null 条目正在永久遮蔽 USDA**
+
+上一轮给 tier 3 加了 `if kcal is None: return None`，但**写入方和 tier 2 都没加**。
+`seed_nutrition_ai.py` 在 Gemini 全返回 null 时照样写条目，tier 2 命中后又把这份
+空壳复制进 tier-1 缓存 → 该食材"查到了"（不进缺失警告）但对每道菜贡献 0。
+实测 66 条，其中 `筋头巴脑 1200g`、`鸡脆骨 400g`、`腊肉`、`蟹棒`、`蛋饺` 是真食物。
+两处都补了守卫。存量数据没动——「🩺 营养数据体检」已经把它们列在"② 有记录但空壳"里。
+
+**e. `--force` 会用模型猜测覆盖人工修正**
+
+`seed_nutrition_ai.py` 的 `local_data[name] = {...}` 是整条替换、不看 source。
+库里 27 条 `manual_verified`/`product_label`（含你对着奶盒标签录的牛奶、踩坑修过的
+冬瓜/番茄）都在 `--force` 的射程内。现在这些 source 受保护，要覆盖得显式加
+`--overwrite-manual`。
+
+**f. `clean_recipes_ai.py` 是个装了引信的脚本，而文档还在推荐运行它**
+
+它把 `category` 写成**裸字符串**（只有荤素维度），于是形态维度 `菜肴` 被抹掉 →
+`recommender` 的 `_DINNER_CATS` 过滤把这道菜**永久排除出晚餐推荐**。另外三处：
+`uses_wok` 硬编码 0（全库失去炒锅冲突检测）、只写 `cook_time_min` 不写
+`active/idle`（migration 13 之后这两列才是真数据源）、难度词表用「困难」而
+系统认的是「繁琐」（`_DIFF_RANK` 当成"简单"，"难度过高"校验永不触发）。
+而且 `main()` 没有任何过滤，一跑就是全量 269 条。
+
+已重写：category **合并**而非替换、不碰 `uses_wok`、写 active/idle 且
+`cook_time_min` 保持为两者之和、词表对齐、非法值直接跳过该菜（不写库）、
+新增 `--recipe`/`--needs-review`/`--all`/`--limit`/`--dry-run`。
+
+**g. 「✏️ 修改这天」会静默抹掉当天的临时加菜和外食**
+
+`_day_editor` 里每个字段都从记录预填，**只有加菜和外食两个框硬编码 `value=""`**——
+因为 `save_daily_log()` 压根没有这两个参数，它们只以**名字**进了
+`ingredients_snapshot`，克重从未落盘。于是"打开某天改一下水果"就会把那天的加菜
+和外食热量永久减掉，界面只说「✅ 已保存」。
+
+第 37 条已经承认过"临时加菜无法还原"这个**只读**限制，但第 40 条加编辑器时把它
+变成了一条**破坏性写路径**。现在两者带克重存进 `dinner_placeholder` blob
+（复用已有列，无需 migration），编辑器预填、单日详情也能还原。
+回归验证：存 273.0 kcal → 还原 273.0 → 重存 273.0。
+
+**h. 未知食材静默按 0 计，而"外食"天生全是未知食材**
+
+`compute_fullday()` 的 8 处 `calc_nutrition_with_breakdown(...)` 全部 `_` 掉了
+breakdown，`missing` 从未被读取。唯一会显示它的 `_meal_card()` 只用于**默认**
+早/午餐——正好是唯一不需要这个警告的地方。
+
+在外面吃了碗牛肉面，填 `牛肉面 500 g` → 解析成功 → 营养库里没有「牛肉面」→
+**整顿饭记 0 kcal，全程无提示**。现在 `compute_fullday` 收集并返回 `missing`，
+全日营养页、单日详情保存、今日规划确认扣减三处都会报。
+
+同时补了 `_unparsed_lines()`：`_parse_placeholder` 需要一个数字才能工作，
+`牛肉面 一大碗`、`牛肉面500g`（少个空格）都会被整行丢弃且无提示，现在会在输入框
+下方列出读不出来的行。
+
+**i. 外食（solo）没贯通完**：`fd_dinner_solo_txt` 只存在于「全日营养」页，
+今日规划的备餐控制台没有（而第 15 条把两者定位为镜像），所以在规划页点
+「✅ 确认并结束」存的是**没有外食**的记录；「📋 各餐明细」表也漏了外食行，
+导致各行加起来对不上合计。两处都补齐。
+
+**j. 三个 seed 脚本还在按克数写份数**：`seed_recipes.py` 的 `DEMO_INVENTORY`
+（600、450…）和 `seed_missing_inventory.py` 的 `qty_default = 500.0` 都直接写进
+`quantity`，而它存的是**份数** → "600 份西兰花"。第 34 条只修了 UI 那三条路径。
+现在前者按各项自己的 `portion_weight_g` 折算，后者写 1 份 + 正确的
+`portion_weight_g`。
+
+**k. 删除菜谱不清语义索引**：`_sem_delete` 在 `views/recipes.py` 顶部 import 了
+却**从未被调用**，删掉的菜谱仍留在 ChromaDB 里，语义搜索能搜到、点进去
+「菜谱不存在」。已在删除处调用。
+
+**l. 应用层鉴权是死的**：`.env` 里 `APP_ACCESS_PASSWORD=`（空值）→
+`_check_password()` 无条件返回 True。`--server.address 127.0.0.1` 确实堵住了局域网
+直连（已核实 plist），所以唯一入口是 Cloudflare Access——但**应用侧完全不验证**
+`Cf-Access-Jwt-Assertion`，Access 一旦被停用或 Application 域名配错（第 18 条记录
+你已经踩过一次），tunnel 照样转发，整个应用零认证暴露在公网域名下。
+
+新增**可选**的 Access 令牌校验：`.env` 里填 `CF_ACCESS_TEAM_DOMAIN` +
+`CF_ACCESS_AUD` 即启用，会按 Cloudflare 公钥验签名/aud/exp。**只检查 header 存在
+是没用的**——Access 关掉之后边缘就不再覆盖客户端自带的那个头了。两者留空则跳过
+（本地开发照旧），但侧边栏会常驻一行提示，让"没有鉴权"这件事不再是一个空
+环境变量里的隐藏属性。依赖 `pyjwt[crypto]`，已加进 requirements.txt。
+
 ### 41. 已知但暂不处理
 
 - **`utils/nutrition_lookup.py` 里 `calc_nutrition()` 的入参 key 也叫 `intake_ratio`**，和刚废弃的 DB 列同名。它指的是"这次计算对该食材打几折"，是计算层参数不是数据列。改名要动所有调用点，暂留——但读代码时注意区分。
@@ -720,7 +855,7 @@ cornstarch`。
 
 2. **Gemini 模型**：`gemini-2.0-flash` 已不可用（免费额度归零，见第 32 条）。现役：app 内 AI 功能与批量脚本用 `gemini-flash-lite-latest`（高配额），营养顾问用 `gemini-2.5-flash`（25 RPD + 应用层 3次/天）。`scripts/seed_nutrition_ai.py` 里若仍写着 2.0-flash 需要改。
 
-3. **菜谱数据质量**：DB 中仍有约 149 条 `needs_review` 菜谱（调料未结构化）。可用 `scripts/clean_recipes_ai.py` 补全，或在 UI 中手动编辑。
+3. **菜谱数据质量**：DB 中还有 **9** 条 `needs_review` 菜谱（早期文档写的"约 149 条"已过期，现在 260 条是 complete）。可用 `python3.9 scripts/clean_recipes_ai.py --needs-review --dry-run` 先看会改什么，再去掉 `--dry-run`。**别直接 `--all`**——那是全量重写 269 条。
 
 4. **en_name/en_desc 覆盖率**：`gen_recipe_descriptions.py` 已批量生成，但部分菜谱可能因 Gemini 配额耗尽未完成。可用 `--dry-run` 查看缺口，`--force` 强制重新生成。
 
@@ -772,6 +907,7 @@ cornstarch`。
 | `scripts/backfill_fat_detail.py` | 按 USDA ID 回填脂肪细分（仅覆盖带真实 FDC ID 的条目） |
 | `scripts/ai_fill_fat_detail.py` | Gemini 按脂肪贡献量排序补细分，`--top 46` 覆盖 80% 摄入 |
 | `scripts/ai_fill_micronutrients.py` | Gemini 按用量排序补维A/镁/锌等，`--nutrient vita --top 40` |
+| `scripts/repair_curated_drift.py` | 把缓存里的人工修正写回 `local_nutrition.json`（见第 42 条 c），幂等 |
 
 ## 运行环境
 

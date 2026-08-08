@@ -125,6 +125,46 @@ div[data-testid="stDataFrame"], div[data-testid="stTable"] {
 """, unsafe_allow_html=True)
 
 
+@st.cache_resource(show_spinner=False)
+def _access_jwk_client():
+    from jwt import PyJWKClient
+    return PyJWKClient(
+        f"https://{config.CF_ACCESS_TEAM_DOMAIN}/cdn-cgi/access/certs",
+        cache_keys=True,
+    )
+
+
+def _check_cf_access() -> bool:
+    """Verify Cloudflare Access's signed assertion, when configured.
+
+    Defence in depth for the tunnel: cloudflared forwards to this origin whether
+    or not the Access policy actually ran, so without a check here a disabled or
+    misconfigured Access application leaves the app open on a public hostname.
+    Checking the header's mere presence would not help — if Access is off, the
+    edge no longer overwrites a client-supplied one — so the signature, audience
+    and expiry are all verified against Cloudflare's published keys.
+
+    Returns True when the request is allowed (including "not configured").
+    """
+    if not (config.CF_ACCESS_TEAM_DOMAIN and config.CF_ACCESS_AUD):
+        return True
+    try:
+        import jwt
+        token = (st.context.headers or {}).get("Cf-Access-Jwt-Assertion")
+        if not token:
+            st.error("🔒 未通过 Cloudflare Access 验证（请求缺少 Access 令牌）。"
+                     "如果你是从本机直接访问，请改用 https://diet.<你的域名>。")
+            return False
+        key = _access_jwk_client().get_signing_key_from_jwt(token).key
+        jwt.decode(token, key, algorithms=["RS256"],
+                   audience=config.CF_ACCESS_AUD,
+                   issuer=f"https://{config.CF_ACCESS_TEAM_DOMAIN}")
+        return True
+    except Exception as e:
+        st.error(f"🔒 Cloudflare Access 令牌校验失败：{e}")
+        return False
+
+
 def _check_password():
     # Gate the app when it's exposed via Cloudflare Tunnel (no password set = local dev, skip).
     if not config.APP_ACCESS_PASSWORD:
@@ -143,8 +183,17 @@ def _check_password():
     return False
 
 
+if not _check_cf_access():
+    st.stop()
+
 if not _check_password():
     st.stop()
+
+# Neither gate is active. That is a legitimate local-dev setup, but on the
+# always-on Mac it means the app trusts Cloudflare entirely — worth saying out
+# loud rather than leaving as a silent property of an empty .env value.
+_NO_APP_AUTH = not config.APP_ACCESS_PASSWORD and not (
+    config.CF_ACCESS_TEAM_DOMAIN and config.CF_ACCESS_AUD)
 
 
 @st.cache_resource(show_spinner=False)
@@ -187,6 +236,11 @@ with st.sidebar:
     st.divider()
     page_label = st.radio("导航", list(PAGES.keys()),
                           key="_nav_radio", label_visibility="collapsed")
+
+    if _NO_APP_AUTH:
+        st.caption("🔓 应用层未设鉴权，安全性完全依赖 Cloudflare Access。"
+                   "在 `.env` 里填 `CF_ACCESS_TEAM_DOMAIN` + `CF_ACCESS_AUD` "
+                   "即可开启第二道校验。")
 
     motd_tag = _mimi_of_the_day()
     if motd_tag:

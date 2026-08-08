@@ -157,6 +157,55 @@ def _load_local() -> dict:
     return _local_db
 
 
+def upsert_local_entry(name: str, nutrients: dict, *, en_name: Optional[str] = None,
+                       source: str = "manual_verified", note: str = "") -> None:
+    """Write a curated entry into local_nutrition.json (tier 2), merging fields.
+
+    Why a hand correction has to land in BOTH tiers: the SQLite cache is tier 1
+    and shadows this file, so editing only the cache looks right until something
+    invalidates that row — then the lookup falls through to the stale tier-2
+    value. 淀粉 drifted exactly that way (cache 381 kcal, file still the old
+    488 from a bad USDA match), and would have silently reverted the day the
+    cache was cleared.
+
+    Only keys present in `nutrients` are touched; existing fields are kept, so
+    this never blanks data it wasn't given.
+    """
+    try:
+        with open(_LOCAL_PATH, encoding="utf-8") as f:
+            raw = json.load(f)
+    except FileNotFoundError:
+        raw = {"_comment": "Local nutrition fallback. All values per 100g."}
+
+    entry = raw.get(name)
+    if not isinstance(entry, dict):
+        entry = {"en_name": "", "per_100g": {}, "source": source, "note": ""}
+    per = dict(entry.get("per_100g") or {})
+    for k in _NUTRIENT_KEYS:
+        if k in nutrients:
+            v = nutrients[k]
+            per[k] = float(v) if v is not None else None
+    entry["per_100g"] = per
+    if en_name:
+        entry["en_name"] = en_name
+    entry["source"] = source
+    if note:
+        entry["note"] = note
+    raw[name] = entry
+
+    ordered = {}
+    if "_comment" in raw:
+        ordered["_comment"] = raw["_comment"]
+    for k in sorted(raw):
+        if not k.startswith("_"):
+            ordered[k] = raw[k]
+    with open(_LOCAL_PATH, "w", encoding="utf-8") as f:
+        json.dump(ordered, f, ensure_ascii=False, indent=2)
+
+    global _local_db
+    _local_db = None   # force a reload on next lookup
+
+
 def _row_to_nutrition(row: dict) -> NutritionPer100g:
     fdc_id = row.get("usda_food_id", "")
     usda_url = (
@@ -262,7 +311,13 @@ def lookup_ingredient(
     # fix. force_refresh only bypasses the SQLite cache; to change a curated
     # entry, edit local_nutrition.json or use 「🗄️ 食材库」's edit table.
     local = _load_local()
-    if name in local:
+    if name in local and (local[name].get("per_100g") or {}).get("kcal") is not None:
+        # The kcal guard mirrors tier 3's. seed_nutrition_ai.py used to write an
+        # entry even when the model answered null for every field, and a hollow
+        # entry here is worse than no entry: it shadows USDA permanently *and*
+        # gets copied into the tier-1 cache, so the ingredient reads as "found"
+        # while contributing exactly zero to every meal it appears in. Skipping
+        # it lets tier 3 try, and leaves it visible in the missing-data warnings.
         entry = local[name]
         p = entry["per_100g"]
         # Every nutrient the JSON can carry, listed once. Spelling them out field

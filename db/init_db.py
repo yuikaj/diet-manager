@@ -25,7 +25,7 @@ CREATE TABLE IF NOT EXISTS recipes (
     prep_difficulty TEXT NOT NULL DEFAULT '中等', -- 简单/中等/繁琐
     cook_time_min   INTEGER,
     is_parallel     INTEGER NOT NULL DEFAULT 0,   -- 1=可与其他菜同时进行
-    category        TEXT NOT NULL DEFAULT '[]',   -- JSON array: ["荤菜","汤"]（荤素维度+形态维度）
+    category        TEXT NOT NULL DEFAULT '[]',   -- JSON array: ["半蛋白半素","菜肴"]（荤素维度+形态维度）
     tags            TEXT NOT NULL DEFAULT '[]',   -- JSON array
     data_quality    TEXT NOT NULL DEFAULT 'needs_review', -- complete/needs_review/estimated
     notes           TEXT,
@@ -292,8 +292,15 @@ def migrate_database() -> None:
                 conn.execute("UPDATE recipes SET category=? WHERE id=?", (new_cat, row["id"]))
             print(f"  migration: converted {len(old_rows)} recipes.category to JSON array")
 
-        # 3. inventory: convert unit '份' → 'g' for quantity items
-        conn.execute("UPDATE inventory SET unit='g' WHERE item_type='quantity' AND unit='份'")
+        # 3. inventory: quantity rows are counted in 份, so that is what `unit`
+        #    must say. This step used to run the conversion the other way ('份'
+        #    → 'g'), left over from when quantity held grams. Since it is an
+        #    unconditional UPDATE on every startup it kept undoing db.inventory's
+        #    add_item(), which writes '份' — every quantity row on disk was 'g'.
+        conn.execute(
+            "UPDATE inventory SET unit='份' "
+            "WHERE item_type='quantity' AND (unit IS NULL OR unit<>'份')"
+        )
 
         # 4. recipes: add condiment_ratio column
         cols = [r[1] for r in conn.execute("PRAGMA table_info(recipes)").fetchall()]
@@ -301,12 +308,16 @@ def migrate_database() -> None:
             conn.execute("ALTER TABLE recipes ADD COLUMN condiment_ratio REAL NOT NULL DEFAULT 1.0")
             print("  migration: added recipes.condiment_ratio")
 
-        # 7. recipes: reset condiment_ratio default 0.25→1.0 for all unmodified rows
-        n_reset = conn.execute(
-            "UPDATE recipes SET condiment_ratio=1.0 WHERE condiment_ratio=0.25"
-        ).rowcount
-        if n_reset:
-            print(f"  migration: reset {n_reset} recipes.condiment_ratio 0.25→1.0")
+        # 7. REMOVED — this used to be an unconditional
+        #        UPDATE recipes SET condiment_ratio=1.0 WHERE condiment_ratio=0.25
+        #    to clear the old 0.25 column default. That one-time cleanup finished
+        #    years of restarts ago, but the statement kept running on every start,
+        #    and 0.25 is a value the user can legitimately pick: the slider steps
+        #    by 5% and its own help text recommends 15–25% for braises. Setting a
+        #    dish to 25% therefore survived until the next restart and then
+        #    silently counted its seasoning at 100% — a 4× overshoot on sodium.
+        #    Do not re-add a bare UPDATE here; a migration that runs every startup
+        #    must be idempotent against user data, not just against itself.
 
         # 8. Migrate form categories: 汤/凉拌 → cooking_method; add 菜肴 default
         _FORM_NEW = {"菜肴", "主食", "甜点", "早餐", "饮料", "冷冻", "预制"}

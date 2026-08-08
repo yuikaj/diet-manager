@@ -84,8 +84,16 @@ def invalidate_cache(ingredient_name: str) -> None:
         conn.close()
 
 
-def update_cached_nutrients(ingredient_name: str, nutrients: dict) -> None:
-    """Overwrite nutrient columns for an existing cache row (user correction)."""
+def update_cached_nutrients(ingredient_name: str, nutrients: dict,
+                            source: str = "manual") -> None:
+    """Overwrite nutrient columns for an existing cache row.
+
+    `source` defaults to "manual" for edits made by hand in 🗄️ 食材库. Batch AI
+    backfill scripts should pass their own tag: stamping model output as
+    "manual" made values a human checked against a label indistinguishable from
+    values a model guessed, which is exactly the distinction you need when a
+    number later looks wrong.
+    """
     _COL_MAP = {
         "kcal": "kcal_per_100g", "protein": "protein_per_100g",
         "fat": "fat_per_100g", "carbs": "carbs_per_100g",
@@ -105,8 +113,8 @@ def update_cached_nutrients(ingredient_name: str, nutrients: dict) -> None:
     conn = get_connection()
     try:
         conn.execute(
-            f"UPDATE nutrition_cache SET {sets}, source='manual' WHERE ingredient_name=?",
-            (*vals, ingredient_name),
+            f"UPDATE nutrition_cache SET {sets}, source=? WHERE ingredient_name=?",
+            (*vals, source, ingredient_name),
         )
         conn.commit()
     finally:

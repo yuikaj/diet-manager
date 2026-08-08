@@ -75,7 +75,45 @@ def _ask(client, names: list) -> list:
         contents=_PROMPT.format(names="、".join(names)),
         config=types.GenerateContentConfig(response_mime_type="application/json"),
     )
+    if not resp.text:
+        raise ValueError("模型返回空响应")
     return json.loads(resp.text)
+
+
+def _total_fat(names: list) -> dict:
+    """{name: fat_per_100g} for the rows we're about to update."""
+    if not names:
+        return {}
+    conn = get_connection()
+    try:
+        q = ",".join("?" for _ in names)
+        return {r["ingredient_name"]: r["fat_per_100g"] for r in conn.execute(
+            f"SELECT ingredient_name, fat_per_100g FROM nutrition_cache "
+            f"WHERE ingredient_name IN ({q})", names)}
+    finally:
+        conn.close()
+
+
+# Fat breakdowns are a partition of total fat, so their sum cannot exceed it.
+# The model answers from whatever food it has in mind, which is not necessarily
+# the same USDA entry this row's fat_per_100g came from — that mismatch is how
+# 淡奶油 ended up with 23.5 g saturated fat against a 19.0 g total. Allow a
+# little slack for rounding and for the minor fats (trans etc.) not asked about.
+_SUM_TOLERANCE = 1.05
+
+
+def _validate(name: str, vals: dict, fat_total) -> str:
+    """Return "" if the breakdown is usable, else a reason to skip it."""
+    if fat_total is None:
+        return "该行没有总脂肪值，无法校验"
+    if any(v < 0 for v in vals.values()):
+        return "返回了负数"
+    if vals.get("satfat") is not None and vals["satfat"] > fat_total * _SUM_TOLERANCE:
+        return f"饱和脂肪 {vals['satfat']}g > 总脂肪 {fat_total}g"
+    s = sum(v for v in vals.values() if v is not None)
+    if s > fat_total * _SUM_TOLERANCE:
+        return f"细分之和 {s:.2f}g > 总脂肪 {fat_total}g"
+    return ""
 
 
 def main() -> None:
@@ -99,26 +137,37 @@ def main() -> None:
     client = genai.Client(api_key=os.environ.get("GEMINI_API_KEY"))
 
     names = [n for n, _ in targets]
-    filled = skipped = 0
+    filled = skipped = rejected = 0
     for i in range(0, len(names), _BATCH):
         chunk = names[i:i + _BATCH]
+        fats = _total_fat(chunk)
         try:
             for item in _ask(client, chunk):
                 nm = item.get("name")
-                vals = {k: item.get(k) for k in ("satfat", "monofat", "polyfat")
+                vals = {k: float(item[k]) for k in ("satfat", "monofat", "polyfat")
                         if item.get(k) is not None}
-                if nm and vals:
-                    update_cached_nutrients(nm, vals)
-                    filled += 1
-                else:
+                if not nm or not vals:
                     skipped += 1
+                    continue
+                if nm not in fats:
+                    # The model renamed it; writing under that name would either
+                    # no-op or land on the wrong row.
+                    print(f"  ⚠️ 「{nm}」不在本批请求里，跳过")
+                    skipped += 1
+                    continue
+                if reason := _validate(nm, vals, fats[nm]):
+                    print(f"  ⚠️ {nm}: {reason} — 不写入")
+                    rejected += 1
+                    continue
+                update_cached_nutrients(nm, vals, source="ai_fat_detail")
+                filled += 1
         except Exception as e:
             print(f"  批次 {i//_BATCH + 1} 失败：{e}")
             skipped += len(chunk)
         print(f"  已处理 {min(i+_BATCH, len(names))}/{len(names)}（补齐 {filled}）")
         time.sleep(4)
 
-    print(f"\n完成：补齐 {filled} 种 · 跳过 {skipped} 种")
+    print(f"\n完成：补齐 {filled} 种 · 跳过 {skipped} 种 · 校验不通过 {rejected} 种")
 
 
 if __name__ == "__main__":

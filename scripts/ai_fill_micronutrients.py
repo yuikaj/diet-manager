@@ -149,7 +149,8 @@ def main() -> None:
                 for item in _ask(client, key, chunk):
                     nm, val = item.get("name"), item.get(key)
                     if nm and val is not None:   # 0 是有效值，只有 None 表示未知
-                        update_cached_nutrients(nm, {key: float(val)})
+                        update_cached_nutrients(nm, {key: float(val)},
+                                                source="ai_micronutrient")
                         filled += 1
                     else:
                         skipped += 1

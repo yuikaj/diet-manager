@@ -13,6 +13,24 @@ GEMINI_API_KEY = os.getenv("GEMINI_API_KEY")
 USDA_API_KEY = os.getenv("USDA_API_KEY")
 APP_ACCESS_PASSWORD = os.getenv("APP_ACCESS_PASSWORD")
 
+# ── Cloudflare Access (Zero Trust) ────────────────────────────
+# Set BOTH to have the app verify the Cf-Access-Jwt-Assertion header that
+# Cloudflare's edge attaches to every authenticated request. Leave either blank
+# and the check is skipped.
+#
+# Why this exists: the app-layer password above is disabled (empty value), so
+# with the check off the only thing standing between the public hostname and
+# every write endpoint is Cloudflare's own policy. If that policy is disabled,
+# expires, or its Application domain is mistyped — which has happened once
+# already — the tunnel keeps forwarding and the app answers with no auth at all.
+# Verifying the signed assertion here means a request that did not pass Access
+# is rejected by the origin too.
+#
+#   CF_ACCESS_TEAM_DOMAIN=yourteam.cloudflareaccess.com
+#   CF_ACCESS_AUD=<Application Audience (AUD) tag from the Access app>
+CF_ACCESS_TEAM_DOMAIN = (os.getenv("CF_ACCESS_TEAM_DOMAIN") or "").strip()
+CF_ACCESS_AUD = (os.getenv("CF_ACCESS_AUD") or "").strip()
+
 # Nutrition advisor: max calls per day (Gemini free tier protection)
 AI_ADVICE_DAILY_LIMIT = 3
 

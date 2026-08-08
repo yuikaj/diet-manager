@@ -10,6 +10,12 @@ watchdog>=4.0.0  # faster file-change detection, avoids Streamlit's slow polling
 # ── Nutrition API (Phase 4) ───────────────────────────────
 requests>=2.31.0
 
+# ── Cloudflare Access token verification (optional, see config.py) ──
+# Only used when CF_ACCESS_TEAM_DOMAIN + CF_ACCESS_AUD are set; the app runs
+# fine without those, but the dependency is listed so enabling the check is a
+# config change rather than a pip install.
+pyjwt[crypto]>=2.8.0
+
 # ── AI / ML (Phase 6) ────────────────────────────────────
 # google-generativeai>=0.7.0  (using google-genai SDK instead)
 sentence-transformers>=2.7.0

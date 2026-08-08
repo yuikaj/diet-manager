@@ -1,4 +1,5 @@
 {
+  "_comment": "Local nutrition fallback for items not well-covered by USDA. All values per 100g.",
   "60%以上纯度黑巧克力": {
     "en_name": "Dark chocolate, 60% cacao solids",
     "per_100g": {
@@ -230,7 +231,6 @@
     "source": "web_estimate",
     "note": "Lee Kum Kee XO Sauce product label."
   },
-  "_comment": "Local nutrition fallback for items not well-covered by USDA. All values per 100g.",
   "baking soda": {
     "en_name": "Baking soda (Sodium Bicarbonate)",
     "per_100g": {
@@ -5112,25 +5112,28 @@
     "note": "Data from 中国疾病预防控制中心营养与健康所 - 中国食物成分表. Fiber from. Vit A is converted from Carotene (490 µg) to RAE (490/12 = 40.83 µg RAE). This is a pickled product, so high in sodium. '清淡' (light) might imply lower sodium, but generic data is used."
   },
   "淀粉": {
-    "en_name": "Corn starch, raw",
+    "en_name": "Cornstarch (FDC 169698)",
     "per_100g": {
-      "kcal": 488.0,
-      "protein": 0.3,
-      "fat": 0.1,
-      "carbs": 91.4,
-      "sodium": 15.0,
-      "fiber": 0.0,
-      "vitc": null,
-      "iron": null,
-      "calcium": null,
-      "potassium": null,
-      "vitd": null,
-      "vita": null,
-      "magnesium": null,
-      "zinc": null
+      "kcal": 381.0,
+      "protein": 0.26,
+      "fat": 0.05,
+      "carbs": 91.3,
+      "sodium": 9.0,
+      "fiber": 0.9,
+      "vitc": 0.0,
+      "iron": 0.47,
+      "calcium": 2.0,
+      "potassium": 3.0,
+      "vitd": 0.0,
+      "vita": 0.0,
+      "magnesium": 3.0,
+      "zinc": 0.06,
+      "satfat": 0.009,
+      "monofat": 0.016,
+      "polyfat": 0.025
     },
-    "source": "usda",
-    "note": "USDA FoodData Central, FDC ID 1100287 (Cornstarch)."
+    "source": "manual_verified",
+    "note": "与 SQLite 缓存中的人工修正保持一致（repair_curated_drift.py）"
   },
   "淀粉水(水)": {
     "en_name": "Water",
@@ -8575,6 +8578,30 @@
     "source": "usda",
     "note": "胡椒粉为加工品（粉末），根据查找规则使用整粒黑胡椒的营养数据。USDA FDC 172280"
   },
+  "胡萝卜": {
+    "en_name": "Carrots, raw (USDA FDC 170393)",
+    "per_100g": {
+      "kcal": 41.0,
+      "protein": 0.93,
+      "fat": 0.24,
+      "carbs": 9.58,
+      "sodium": 69.0,
+      "fiber": 2.8,
+      "vitc": 5.9,
+      "iron": 0.3,
+      "calcium": 33.0,
+      "potassium": 320.0,
+      "vitd": 0.0,
+      "vita": 835.0,
+      "magnesium": 12.0,
+      "zinc": 0.24,
+      "satfat": 0.032,
+      "monofat": 0.014,
+      "polyfat": 0.117
+    },
+    "source": "manual_verified",
+    "note": "与 SQLite 缓存中的人工修正保持一致（repair_curated_drift.py）"
+  },
   "胡萝卜丁": {
     "en_name": "Carrots, raw (diced)",
     "per_100g": {
@@ -9200,6 +9227,30 @@
     },
     "source": "usda",
     "note": "参考条目: unsweetened applesauce (ReciPal, per 100g)"
+  },
+  "茄子": {
+    "en_name": "Eggplant, raw",
+    "per_100g": {
+      "kcal": 25.0,
+      "protein": 1.0,
+      "fat": 0.2,
+      "carbs": 5.9,
+      "sodium": 2.0,
+      "fiber": 3.0,
+      "vitc": 2.2,
+      "iron": 0.2,
+      "calcium": 9.0,
+      "potassium": 229.0,
+      "vitd": 0.0,
+      "vita": 3.0,
+      "magnesium": 6.0,
+      "zinc": 0.23,
+      "satfat": 0.034,
+      "monofat": 0.016,
+      "polyfat": 0.076
+    },
+    "source": "manual_verified",
+    "note": "与 SQLite 缓存中的人工修正保持一致（repair_curated_drift.py）"
   },
   "茴香": {
     "en_name": "Fennel",

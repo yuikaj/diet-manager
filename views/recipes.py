@@ -127,6 +127,7 @@ def _blank_form() -> None:
         "rf_serving_ratio": 100,
         "rf_cuisine": "家常",
         "rf_pairing_ids": [],
+        "rf_cat_other": [],
         "rf_steps": "",
         "draft_ing_ids": [],
         "ing_counter": 0,
@@ -152,6 +153,12 @@ def _prefill_form(rid: str) -> None:
         "rf_idle_time":   int(recipe.get("idle_time_min")   or 0),
         "rf_cat_meat":   [c for c in cat if c in CATEGORIES_MEAT],
         "rf_cat_form":   next((c for c in cat if c in CATEGORIES_FORM), ""),
+        # Anything the two pickers can't represent — legacy values such as 荤菜,
+        # or whatever a future import writes. Saving rebuilds `category` from the
+        # pickers, so without carrying these through, opening a recipe and
+        # pressing save deleted them with no warning.
+        "rf_cat_other":  [c for c in cat
+                          if c not in CATEGORIES_MEAT and c not in CATEGORIES_FORM],
         "rf_tags":            ", ".join(recipe.get("tags", [])),
         "rf_quality":         recipe.get("data_quality", "needs_review"),
         "rf_notes":           recipe.get("notes") or "",
@@ -238,9 +245,13 @@ _AI_PARSE_PROMPT = """你是一位拥有 20 年经验的资深大厨和数据专
 - 葱姜蒜等未写克数的请估算：葱10g 姜5g 蒜10g 小米辣5g
 
 【任务 2：分类与预估】
-- category：第一元素荤素维度（"荤"/"素"/"荤素"，可省略）；第二元素形态维度（"菜肴"/"主食"/"甜点"/"早餐"/"饮料"/"冷冻"/"预制"，必填）
+- category：第一元素荤素维度（**必须**是 "纯蛋白"/"半蛋白半素"/"纯素" 之一，不要用"荤"/"素"这类词）；
+  第二元素形态维度（"菜肴"/"主食"/"甜点"/"早餐"/"饮料"/"冷冻"/"预制"，必填）
+  · 纯蛋白 = 主料只有肉/蛋/奶/鱼虾；半蛋白半素 = 荤素同锅；纯素 = 无动物性主料
 - cooking_method：["炒"|"蒸"|"烤"|"煮"|"汤"|"凉拌"|"炸"|"炖"|"煎"] 一或多个
-- condiment_ratio：调料实际摄入比（炒菜≈0.5，汤≈0.3，凉拌≈0.9）
+- condiment_ratio：调料真正被吃进去的比例。炒蔬菜/盐腌≈1.0；蒸鱼/腌料≈0.5；
+  红烧、炖肉（汤汁不喝）≈0.2；涮锅/汤底≈0.1。注意这是"吃进嘴的比例"，
+  不是"放了多少"——汤汁留在锅里的部分不算。
 - active_time_min：需要持续操作的时间（切菜+翻炒+调味），整数分钟
 - idle_time_min：无需看守的等待时间（腌制/炖煮/蒸/发酵），整数分钟；纯快炒填0
 - cuisine：菜系（"家常"/"川菜"/"粤菜"/"日式"/"韩式"/"泰式"/"意式"/"美式"等），无明显风格填"家常"
@@ -270,7 +281,7 @@ _AI_PARSE_PROMPT = """你是一位拥有 20 年经验的资深大厨和数据专
   "idle_time_min": 整数（等待时间，无需操作）,
   "cuisine": "家常/川菜/日式/...",
   "is_parallel": false,
-  "category": ["荤/素/荤素（可省）", "菜肴/主食/甜点/早餐/饮料/冷冻/预制"],
+  "category": ["纯蛋白/半蛋白半素/纯素", "菜肴/主食/甜点/早餐/饮料/冷冻/预制"],
   "condiment_ratio": 0.0-1.0,
   "steps": ["步骤（内嵌食材克重）", ...],
   "ingredients": [
@@ -719,6 +730,13 @@ def _view_detail() -> None:
         if dc1.button("🗑️ 确认删除", type="primary", use_container_width=True):
             delete_recipe(rid)
             invalidate_recipes_cache()
+            # Drop it from the embedding index too. Without this the recipe kept
+            # turning up in 语义搜索, and clicking the hit landed on 「菜谱不存在」.
+            if _SEMANTIC_OK:
+                try:
+                    _sem_delete(rid)
+                except Exception:
+                    pass
             _goto_list()
             st.rerun()
         if dc2.button("取消", use_container_width=True):
@@ -771,6 +789,16 @@ def _view_form() -> None:
     st.divider()
     st.subheader("分类标签")
     st.caption("荤素维度可留空（推荐填）；形态维度选择菜谱类型（影响推荐算法，菜肴/主食才会出现在晚餐推荐中）。")
+
+    if legacy_cats := st.session_state.get("rf_cat_other"):
+        lc1, lc2 = st.columns([4, 1])
+        lc1.info(
+            f"这道菜还带着旧分类 **{'、'.join(legacy_cats)}**，两个选择器都表示不了它。"
+            "保存会原样保留；选好上面的荤素/形态后可以点右边清掉。"
+        )
+        if lc2.button("🧹 清除旧分类", use_container_width=True):
+            st.session_state["rf_cat_other"] = []
+            st.rerun()
 
     col5, col6 = st.columns(2)
     col5.multiselect("荤素（可留空）", CATEGORIES_MEAT, key="rf_cat_meat", max_selections=1)
@@ -907,6 +935,8 @@ def _view_form() -> None:
         cat  = list(st.session_state.get("rf_cat_meat") or [])
         if form_val:
             cat.append(form_val)
+        # Carry through values neither picker can hold (see _prefill_form)
+        cat += [c for c in (st.session_state.get("rf_cat_other") or []) if c not in cat]
 
         steps_raw = st.session_state.get("rf_steps", "")
         steps = [s.strip() for s in steps_raw.splitlines() if s.strip()]

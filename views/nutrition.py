@@ -190,6 +190,32 @@ def _parse_placeholder(text: str) -> list:
     return result
 
 
+def _unparsed_lines(text: str) -> list:
+    """Lines _parse_placeholder will silently drop.
+
+    It needs a number to work with, so 「牛肉面 一大碗」 and 「牛肉面500g」 (no
+    space) both vanish without a trace. Worth showing: these boxes are the only
+    way to record a restaurant meal, and a dropped line means the whole meal is
+    logged as zero calories.
+    """
+    out = []
+    for line in (text or "").strip().splitlines():
+        line = line.strip()
+        if not line or line.startswith("#"):
+            continue
+        if not re.match(r'^(.+?)\s+([\d.]+)\s*([a-zA-Z一-鿿]+)?', line):
+            out.append(line)
+    return out
+
+
+def _warn_unparsed(*pairs) -> None:
+    """Caption any lines the given free-text widgets will drop. pairs: (标签, key)."""
+    for label, key in pairs:
+        if dropped := _unparsed_lines(st.session_state.get(key, "")):
+            st.caption(f"　⚠️ {label}有 {len(dropped)} 行读不出数量，会被忽略："
+                       f"`{'` `'.join(dropped)}` —— 格式是 `名称 数量 单位`")
+
+
 def recipe_ings_for_two(recipe_id: str, recipe: Optional[dict] = None) -> list:
     """A recipe's ingredients as *cooked-for-two* amounts, ready for calc_nutrition.
 
@@ -284,6 +310,45 @@ _FIX_FIELDS = [
 ]
 
 
+def _mirror_to_local(name: str, changed: dict, row) -> None:
+    """Persist a hand correction to local_nutrition.json as well as the cache.
+
+    The cache (tier 1) shadows local_nutrition.json (tier 2), so an edit made
+    only in the cache looks correct right up until that row is invalidated —
+    then the lookup falls back to whatever wrong value tier 2 still holds. That
+    is how 淀粉 came to sit at 381 kcal in the cache and 488 in the file.
+
+    The whole row is written, not just the edited fields: a partial entry with
+    no kcal is treated as "no data" by the tier-2 guard and would be skipped.
+    """
+    from utils.nutrition_lookup import upsert_local_entry
+
+    def _get(col):
+        try:
+            v = row[col]
+        except (KeyError, IndexError, TypeError):
+            return None
+        try:
+            import pandas as _pd
+            if isinstance(v, float) and _pd.isna(v):
+                return None
+        except Exception:
+            pass
+        return v
+
+    nutrients = {key: _get(col) for col, key in _COL_TO_KEY.items() if key != "en_name"}
+    nutrients.update({k: v for k, v in changed.items() if k != "en_name"})
+    if nutrients.get("kcal") is None:
+        return   # nothing worth mirroring yet — tier 2 would skip it anyway
+    en = changed.get("en_name", _get("en_name"))
+    try:
+        upsert_local_entry(name, nutrients, en_name=en, source="manual_verified",
+                           note="在「🗄️ 食材库」中人工修正")
+    except Exception:
+        # A failed mirror must not lose the cache write that already succeeded.
+        pass
+
+
 def ingredient_fix_form(names: list, key_prefix: str) -> None:
     """Fix one ingredient's cached nutrition, right where you spotted the problem.
 
@@ -332,6 +397,7 @@ def ingredient_fix_form(names: list, key_prefix: str) -> None:
                 st.info("没有检测到改动")
             else:
                 update_cached_nutrients(sel, changed)
+                _mirror_to_local(sel, changed, row)
                 st.success(f"✅ 已更新「{sel}」的 {len(changed)} 个字段，下次计算即生效")
                 st.rerun()
 
@@ -1113,7 +1179,9 @@ def _tab_food_library() -> None:
                 if new != old:
                     changed[key] = None if new_na else new
             if changed:
-                update_cached_nutrients(str(orig_row["ingredient_name"]), changed)
+                nm = str(orig_row["ingredient_name"])
+                update_cached_nutrients(nm, changed)
+                _mirror_to_local(nm, changed, orig_row)
                 saved += 1
         if saved:
             st.success(f"已保存 {saved} 条修改")
@@ -1338,6 +1406,17 @@ def compute_fullday(*, bfst_skip=False, bfst_custom_ings=None,
     skip=True for a meal that did not happen.
     """
     zero = {k: 0.0 for k in _NUTR_KEYS}
+    # Ingredients no tier could price. Every branch below throws away the
+    # breakdown, so without collecting this an unknown food is added as a
+    # confident 0 with nothing on screen to say so — and 外食 is, by
+    # construction, made of foods the ingredient library has never seen.
+    missing: list = []
+
+    def _calc(ings):
+        n, _ = calc_nutrition_with_breakdown(ings)
+        missing.extend(m for m in (n.missing or []) if m not in missing)
+        return n
+
     sel_fruits  = list(fruits or [])
     rids        = list(rids or [])
     plan_ph     = list(plan_ph or [])
@@ -1354,11 +1433,11 @@ def compute_fullday(*, bfst_skip=False, bfst_custom_ings=None,
     if bfst_skip:
         bfst_n, bfst_names = dict(zero), []
     elif bfst_custom_ings:
-        bn, _ = calc_nutrition_with_breakdown(bfst_custom_ings)
+        bn = _calc(bfst_custom_ings)
         bfst_n     = {k: getattr(bn, k, 0.0) for k in _NUTR_KEYS}
         bfst_names = [i["name"] for i in bfst_custom_ings]
     else:
-        bn, _ = calc_nutrition_with_breakdown(_BFST_INGS)
+        bn = _calc(_BFST_INGS)
         bfst_n     = {k: getattr(bn, k, 0.0) for k in _NUTR_KEYS}
         bfst_names = [i["name"] for i in _BFST_INGS]
 
@@ -1366,11 +1445,11 @@ def compute_fullday(*, bfst_skip=False, bfst_custom_ings=None,
     if lunch_skip:
         lunch_n, lunch_names = dict(zero), []
     elif lunch_custom_ings:
-        ln, _ = calc_nutrition_with_breakdown(lunch_custom_ings)
+        ln = _calc(lunch_custom_ings)
         lunch_n     = {k: getattr(ln, k, 0.0) for k in _NUTR_KEYS}
         lunch_names = [i["name"] for i in lunch_custom_ings]
     else:
-        ln, _ = calc_nutrition_with_breakdown(_LUNCH_INGS)
+        ln = _calc(_LUNCH_INGS)
         lunch_n     = {k: getattr(ln, k, 0.0) for k in _NUTR_KEYS}
         lunch_names = [i["name"] for i in _LUNCH_INGS]
 
@@ -1379,7 +1458,7 @@ def compute_fullday(*, bfst_skip=False, bfst_custom_ings=None,
     if sel_fruits:
         fruit_ings = [{"name": f, "amount": float(fruit_g), "unit": "g", "intake_ratio": 1.0}
                       for f in sel_fruits]
-        fn, _ = calc_nutrition_with_breakdown(fruit_ings)
+        fn = _calc(fruit_ings)
         fruit_n = {k: getattr(fn, k, 0.0) for k in _NUTR_KEYS}
 
     # ── Dinner (÷2 per person, then ×serving_ratio) ──────────
@@ -1405,19 +1484,19 @@ def compute_fullday(*, bfst_skip=False, bfst_custom_ings=None,
             dinner_names.extend([i["name"] for i in addon_ings])
 
         if dinner_ings:
-            dn, _ = calc_nutrition_with_breakdown(dinner_ings)
+            dn = _calc(dinner_ings)
             dinner_n = {k: getattr(dn, k, 0.0) / 2.0 for k in _NUTR_KEYS}
 
     # ── Dinner staple (per person, not ÷2) ───────────────────
     solo_n, solo_names = dict(zero), []
     if solo_ings:
-        so, _ = calc_nutrition_with_breakdown(solo_ings)
+        so = _calc(solo_ings)
         solo_n     = {k: getattr(so, k, 0.0) for k in _NUTR_KEYS}
         solo_names = [i["name"] for i in solo_ings]
 
     staple_n, staple_names = dict(zero), []
     if staple_ings:
-        sn, _ = calc_nutrition_with_breakdown(staple_ings)
+        sn = _calc(staple_ings)
         staple_n     = {k: getattr(sn, k, 0.0) for k in _NUTR_KEYS}
         staple_names = [i["name"] for i in staple_ings]
 
@@ -1436,6 +1515,10 @@ def compute_fullday(*, bfst_skip=False, bfst_custom_ings=None,
         "bfst_skip": bfst_skip, "lunch_skip": lunch_skip,
         "bfst_custom_ings": bfst_custom_ings, "lunch_custom_ings": lunch_custom_ings,
         "staple_ings": staple_ings, "solo_ings": solo_ings,
+        "addon_ings": addon_ings, "plan_ph": plan_ph,
+        # Names that priced at zero because no tier knew them. Surfaced by the
+        # callers rather than swallowed — see _calc above.
+        "missing": missing,
         "snapshot": snapshot, "rids": rids,
         # Carried in the result so save_daily_log() records the fruit that this
         # total was actually computed from. Reading the widgets again at save
@@ -1551,6 +1634,8 @@ def _tab_fullday() -> None:
             key="fd_dinner_solo_txt",
             placeholder="牛肉面 500 g\n煎饺 6 个"
         )
+        _warn_unparsed(("临时加菜", "fd_dinner_addons_txt"),
+                       ("外食", "fd_dinner_solo_txt"))
 
     # ── Dinner staple ─────────────────────────────────────────
     st.subheader("🍚 晚餐主食（每人）")
@@ -1582,6 +1667,7 @@ def _tab_fullday() -> None:
     fruit_n  = res["fruit"]
     lunch_n  = res["lunch"]
     dinner_n = res["dinner"]
+    solo_n   = res.get("solo") or {k: 0.0 for k in _NUTR_KEYS}
     staple_n = res["staple"]
 
     # ── Total summary ─────────────────────────────────────────
@@ -1591,6 +1677,16 @@ def _tab_fullday() -> None:
     mc[1].metric("蛋白质", f"{total['protein']:.1f} g")
     mc[2].metric("脂肪",   f"{total['fat']:.1f} g")
     mc[3].metric("碳水",   f"{total['carbs']:.1f} g")
+
+    # Unknown foods were being added as a confident 0 with nothing on screen to
+    # say so. Most likely to bite on 外食, whose contents are by definition not
+    # in the ingredient library.
+    if miss := res.get("missing"):
+        st.warning(
+            f"⚠️ 这 {len(miss)} 样在营养库里查不到，上面的合计把它们**按 0 计**了："
+            f"**{'、'.join(miss)}**\n\n"
+            "→ 到「🗄️ 食材库 → ⚡ AI 录入营养数据」补上，再点一次「📊 计算今日全日营养」。"
+        )
 
     # ── Save ──────────────────────────────────────────────────
     today = datetime.now().strftime("%Y-%m-%d")
@@ -1605,6 +1701,8 @@ def _tab_fullday() -> None:
             lunch_skip=res["lunch_skip"],
             lunch_custom_ings=res.get("lunch_custom_ings") or [],
             staple_ings=res.get("staple_ings") or [],
+            addon_ings=res.get("addon_ings") or [],
+            solo_ings=res.get("solo_ings") or [],
             ingredients_snapshot=res.get("snapshot") or [],
         )
         st.success(f"✅ {today} 记录已保存")
@@ -1619,6 +1717,9 @@ def _tab_fullday() -> None:
             ("🍎 水果",    fruit_n),
             ("🕛 午餐",    lunch_n),
             ("🌙 晚餐/人", dinner_n),
+            # solo_n is part of `total`; leaving it out of this table meant the
+            # rows didn't add up to 合计 and the gap had nowhere to come from.
+            ("🍽️ 外食/人", solo_n),
             ("🍚 主食/人", staple_n),
             ("📊 合计",    total),
         ]:
@@ -1722,10 +1823,11 @@ def _log_meal_sources(log: dict) -> list:
     Dinner dishes are cooked for two, hence divisor 2 — same rule as
     compute_fullday_silent, just replayed from the record instead of session state.
 
-    One thing the log does NOT keep with amounts is 临时加菜 (they only reach
-    ingredients_snapshot as bare names), so a reconstruction can come out lower
-    than the stored total. The detail view reports that difference rather than
-    quietly showing the smaller number.
+    临时加菜 and 外食 are now stored with their amounts in the
+    dinner_placeholder blob, so they replay too. Records written before that
+    only carry their names in ingredients_snapshot; for those the reconstruction
+    still comes out lower than the stored total, and the detail view reports the
+    difference rather than quietly showing the smaller number.
     """
     out = []
     for icon, meal, col, default_ings in (("🌅", "早餐", "breakfast", _BFST_INGS),
@@ -1759,6 +1861,12 @@ def _log_meal_sources(log: dict) -> list:
         if r is None:
             continue
         out.append((f"🌙 {r['name']}", recipe_ings_for_two(rid, r), 2.0))
+
+    # Shared with the dishes, so same divisor; 外食 is already a single portion.
+    if addons := (extra.get("addon_ings") or []):
+        out.append(("➕ 临时加菜", addons, 2.0))
+    if solo := (extra.get("solo_ings") or []):
+        out.append(("🍽️ 外食 / 只有我吃的", solo, 1.0))
 
     staple = json.loads(log.get("dinner_staple") or "[]")
     if staple:
@@ -2098,12 +2206,21 @@ def _day_editor(default_date, logs_by_date: dict) -> None:
                           format_func=lambda i: by_id[i]["name"],
                           key=f"{K}rids", label_visibility="collapsed",
                           placeholder="选当天做的菜…")
-    addon_txt = st.text_area("① 两人共用的临时加菜 —— 填**总克数**，会 ÷2", value="",
+    # Prefilled from the record like every other field here. These two were the
+    # only ones hardcoded to "" — so editing a day to change, say, the fruit
+    # silently recomputed it without that day's add-ons and restaurant meal.
+    addon_txt = st.text_area("① 两人共用的临时加菜 —— 填**总克数**，会 ÷2",
+                             value=_ings_to_text(extra.get("addon_ings") or []),
                              height=70, key=f"{K}addon",
                              placeholder="莴笋 150 g\n金针菇 100 g")
     solo_txt = st.text_area("② 🍽️ 外食 / 只有我吃的 —— 填**自己吃的量**，不除以 2",
-                            value="", height=70, key=f"{K}solo",
+                            value=_ings_to_text(extra.get("solo_ings") or []),
+                            height=70, key=f"{K}solo",
                             placeholder="牛肉面 500 g\n煎饺 6 个")
+    for lbl, txt in (("临时加菜", addon_txt), ("外食", solo_txt)):
+        if dropped := _unparsed_lines(txt):
+            st.caption(f"　⚠️ {lbl}有 {len(dropped)} 行读不出数量，会被忽略："
+                       f"`{'` `'.join(dropped)}` —— 格式是 `名称 数量 单位`")
 
     st.markdown("**🍚 主食（每人）**")
     stored_staple = json.loads(log.get("dinner_staple") or "[]")
@@ -2139,12 +2256,18 @@ def _day_editor(default_date, logs_by_date: dict) -> None:
             iso, res["total"], rids, fruits, int(fruit_g),
             bfst_skip=bf_skip, bfst_custom_ings=bf_custom or [],
             lunch_skip=ln_skip, lunch_custom_ings=ln_custom or [],
-            staple_ings=staple_ings, ingredients_snapshot=res["snapshot"],
+            staple_ings=staple_ings,
+            addon_ings=res.get("addon_ings") or [],
+            solo_ings=res.get("solo_ings") or [],
+            ingredients_snapshot=res["snapshot"],
         )
-        st.session_state["ed_msg"] = (
-            f"✅ {iso} 已保存：{res['total']['kcal']:.0f} kcal · "
-            f"蛋白质 {res['total']['protein']:.1f}g"
-        )
+        msg = (f"✅ {iso} 已保存：{res['total']['kcal']:.0f} kcal · "
+               f"蛋白质 {res['total']['protein']:.1f}g")
+        if res.get("missing"):
+            msg += ("\n\n⚠️ 这些名字在营养库里查不到，**按 0 计入**了："
+                    f"**{'、'.join(res['missing'])}**　"
+                    "（去「🗄️ 食材库 → ⚡ AI 录入营养数据」补上，再回来重存一次）")
+        st.session_state["ed_msg"] = msg
         st.rerun()
 
 

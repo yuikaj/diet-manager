@@ -137,13 +137,16 @@ def main(dry_run: bool = False) -> None:
         print(f"      出现于: {', '.join(set(recipes))}")
 
         if not dry_run:
-            qty_default = 500.0
             try:
-                item_id = add_item(name, cat, itype)
-                # Set default stock
+                # `quantity` counts 份, not grams — the old default of 500.0 here
+                # created items holding "500 份". Per-portion grams belongs in
+                # portion_weight_g, which is where the day-count metric reads it.
+                from views.inventory import default_portion_g
+                item_id = add_item(name, cat, itype,
+                                   portion_weight_g=default_portion_g(cat))
                 conn = get_connection()
                 if itype == "quantity":
-                    conn.execute("UPDATE inventory SET quantity=? WHERE id=?", (qty_default, item_id))
+                    conn.execute("UPDATE inventory SET quantity=1.0 WHERE id=?", (item_id,))
                 else:
                     conn.execute("UPDATE inventory SET in_stock=1 WHERE id=?", (item_id,))
                 conn.commit()

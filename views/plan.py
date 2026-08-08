@@ -448,6 +448,18 @@ def _print_control_center() -> None:
                      label_visibility="collapsed",
                      placeholder="莴笋 150 g\n金针菇 100 g")
 
+        # Same widget key as the 全日营养 tab, so the two consoles stay mirrors of
+        # each other. It was missing here, which meant 「✅ 确认并结束」 on this
+        # page saved the day's log with no record of having eaten out.
+        st.markdown("**🍽️ 外食 / 只有我吃的（填自己吃的量，不 ÷2）**")
+        st.text_area("外食食材", height=70, key="fd_dinner_solo_txt",
+                     label_visibility="collapsed",
+                     placeholder="牛肉面 500 g\n煎饺 6 个")
+
+        from views.nutrition import _warn_unparsed
+        _warn_unparsed(("临时加菜", "fd_dinner_addons_txt"),
+                       ("外食", "fd_dinner_solo_txt"))
+
     remember_fd_state()
 
 
@@ -657,10 +669,14 @@ def _section_confirm(recipes_by_id: dict) -> None:
                 lunch_skip=fd.get("lunch_skip", False),
                 lunch_custom_ings=fd.get("lunch_custom_ings") or [],
                 staple_ings=fd.get("staple_ings") or [],
+                addon_ings=fd.get("addon_ings") or [],
+                solo_ings=fd.get("solo_ings") or [],
                 ingredients_snapshot=fd.get("snapshot") or [],
             )
             nutrition_msg = (" · 营养记录已更新（覆盖今日原有记录）" if had_log
                              else " · 营养已记录")
+            if miss := fd.get("missing"):
+                nutrition_msg += f" · ⚠️ 按 0 计入的未知食材：{'、'.join(miss)}"
         except Exception as e:
             nutrition_msg = f" · ⚠️ 营养记录失败：{e}"
 

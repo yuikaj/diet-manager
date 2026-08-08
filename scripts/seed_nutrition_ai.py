@@ -57,6 +57,24 @@ _FIELD_UNITS = (
     "vitd=微克; vita=微克RAE"
 )
 
+# `local_nutrition.json` is the hand-curated layer that sits *above* USDA — it
+# exists because USDA's top hit is sometimes the wrong food (番茄 → Tomato
+# powder, 冬瓜 → Horned melon). Entries carrying one of these sources were
+# checked by a human against a label or a specific FDC id, so a batch re-query
+# must not quietly overwrite them with a fresh model guess. --overwrite-manual
+# is the deliberate escape hatch.
+_PROTECTED_SOURCES = {
+    "manual_verified", "manual_estimate", "manual_reference", "usda_verified",
+    "product_label", "手动输入",
+}
+
+
+def _is_protected(entry) -> bool:
+    if not isinstance(entry, dict):
+        return False
+    src = str(entry.get("source") or "")
+    return src in _PROTECTED_SOURCES or "label" in src.lower()
+
 
 # ── JSON helpers ─────────────────────────────────────────────────
 
@@ -262,6 +280,10 @@ def main() -> None:
     ap.add_argument("--data",           metavar="TEXT",
                     help="Raw reference text for --manual-update (paste nutrition label / search result)")
     ap.add_argument("--force",          action="store_true", help="Re-query cached items")
+    ap.add_argument("--overwrite-manual", action="store_true",
+                    help="Also overwrite hand-verified local_nutrition.json entries "
+                         "(manual_verified / product_label / …). Off by default so "
+                         "--force can't wipe the corrections it exists to protect.")
     ap.add_argument("--dry-run",        action="store_true", help="List missing, don't query")
     ap.add_argument("--condiments",     action="store_true", help="Include condiment ingredients")
     ap.add_argument("--clear-cache",    action="store_true", help="Invalidate DB cache for updated items")
@@ -384,6 +406,23 @@ def main() -> None:
             for field in _FIELDS:
                 v = per_100g_raw.get(field)
                 per_100g[field] = float(v) if v is not None else None
+
+            # An entry with no energy figure is not data — and writing it is
+            # actively harmful: tier 2 would then hit it forever instead of
+            # falling through to USDA, and the hollow row gets copied into the
+            # SQLite cache. Count it as a miss so it stays retryable.
+            if per_100g.get("kcal") is None:
+                print(f"   ⚠️  {name}: 未查到热量数据，不写入（保持可重试）")
+                total_fail += 1
+                found.add(name)   # don't also report it as "未返回结果"
+                continue
+
+            if _is_protected(local_data.get(name)) and not args.overwrite_manual:
+                print(f"   🔒 {name}: 已有人工核对过的数据"
+                      f"（source={local_data[name].get('source')}），跳过。"
+                      f"确需覆盖加 --overwrite-manual")
+                found.add(name)
+                continue
 
             local_data[name] = {
                 "en_name": entry.get("en_name", ""),

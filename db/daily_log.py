@@ -29,16 +29,31 @@ def save_daily_log(
     lunch_skip: bool = False,
     lunch_custom_ings: list = None,
     staple_ings: list = None,
+    addon_ings: list = None,
+    solo_ings: list = None,
     ingredients_snapshot: list = None,
 ) -> None:
-    """Upsert today's nutrition log."""
+    """Upsert today's nutrition log.
+
+    addon_ings (两人共用的临时加菜, halved) and solo_ings (外食/只有我吃的, not
+    halved) ride along in the dinner_placeholder blob next to the fruit list.
+    They used to reach the log only as bare names inside ingredients_snapshot,
+    with their grams dropped — so 单日详情 could not rebuild them, and re-saving
+    a day through the editor recomputed it without them and silently subtracted
+    their calories.
+    """
     conn = get_connection()
     try:
         bfst_mode  = "skip" if bfst_skip else ("custom" if bfst_custom_ings else "default")
         lunch_mode = "skip" if lunch_skip else ("custom" if lunch_custom_ings else "default")
         breakfast_json = json.dumps({"mode": bfst_mode,  "custom": bfst_custom_ings  or []}, ensure_ascii=False)
         lunch_json     = json.dumps({"mode": lunch_mode, "custom": lunch_custom_ings or []}, ensure_ascii=False)
-        extra_json     = json.dumps({"fruits": fruit_names, "fruit_g_each": fruit_g}, ensure_ascii=False)
+        extra_json     = json.dumps({
+            "fruits": fruit_names,
+            "fruit_g_each": fruit_g,
+            "addon_ings": addon_ings or [],
+            "solo_ings": solo_ings or [],
+        }, ensure_ascii=False)
 
         existing = conn.execute(
             "SELECT id FROM daily_logs WHERE date=?", (date,)
