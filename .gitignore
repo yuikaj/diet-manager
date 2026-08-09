@@ -50,6 +50,12 @@ Thumbs.db
 # ── Personal photos (family pet, not for the public portfolio repo) ──
 assets/mimi/
 
+# Recipe text exported out of the DB before deleting rows. Recipe content lives
+# in data/diet.db, which is gitignored — pushing an export here would put it in
+# the repo for the first time. Keep it local; the nightly SQL dump already goes
+# to the private data repo.
+retired_recipes_*.md
+
 # ── Generated output ─────────────────────────────────────
 *.pdf
 
