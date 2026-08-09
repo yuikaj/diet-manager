@@ -1,5 +1,5 @@
 """
-Scan complete+mock recipes for non-condiment ingredients missing from inventory.
+Scan all recipes for non-condiment ingredients missing from inventory.
 For each missing name, guess category and add with a default stock level.
 Also prints naming-inconsistency suspects for manual review.
 
@@ -102,8 +102,6 @@ def main(dry_run: bool = False) -> None:
     all_recipes = get_all_recipes()
     missing: dict = {}
     for r in all_recipes:
-        if r.get("data_quality") not in ("complete", "mock"):
-            continue
         for ing in get_ingredients(r["id"]):
             if ing.get("is_condiment"):
                 continue
@@ -116,7 +114,7 @@ def main(dry_run: bool = False) -> None:
                 continue
             missing.setdefault(name, []).append(r["name"])
 
-    print(f"\n{'[DRY RUN] ' if dry_run else ''}库存中真正缺失的食材（complete/mock 菜谱）：{len(missing)} 个\n")
+    print(f"\n{'[DRY RUN] ' if dry_run else ''}库存中真正缺失的食材：{len(missing)} 个\n")
 
     # Print name-alias summary
     print("── 命名别名映射（不新增，已指向现有库存项）─────────────────")
@@ -161,8 +159,6 @@ def main(dry_run: bool = False) -> None:
     # Suggest fixing aliases in recipe DB
     print("\n── 建议修复的菜谱食材命名（让名称与库存一致）────────────────")
     for r in all_recipes:
-        if r.get("data_quality") not in ("complete", "mock"):
-            continue
         for ing in get_ingredients(r["id"]):
             if ing.get("is_condiment"):
                 continue

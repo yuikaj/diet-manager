@@ -36,12 +36,6 @@ CUISINES = ["", "家常", "川菜", "粤菜", "湘菜", "东北菜", "淮扬菜"
             "日式", "韩式", "泰式", "越式", "意式", "法式", "美式", "墨西哥",
             "地中海", "印度", "中东", "其他"]
 
-QUALITY_LABEL = {
-    "complete":     "✅ 完整",
-    "needs_review": "⚠️ 待补全",
-    "estimated":    "~ 估算",
-}
-
 _CAT_COLORS = {
     "纯蛋白": "red", "半蛋白半素": "orange", "纯素": "green",
     "汤": "violet", "凉拌": "gray", "主食": "orange",
@@ -118,7 +112,6 @@ def _blank_form() -> None:
         "rf_cat_meat": [],
         "rf_cat_form": "",
         "rf_tags": "",
-        "rf_quality": "needs_review",
         "rf_notes": "",
         "rf_en_name": "",
         "rf_en_desc": "",
@@ -160,7 +153,6 @@ def _prefill_form(rid: str) -> None:
         "rf_cat_other":  [c for c in cat
                           if c not in CATEGORIES_MEAT and c not in CATEGORIES_FORM],
         "rf_tags":            ", ".join(recipe.get("tags", [])),
-        "rf_quality":         recipe.get("data_quality", "needs_review"),
         "rf_notes":           recipe.get("notes") or "",
         "rf_en_name":         recipe.get("en_name") or "",
         "rf_en_desc":         recipe.get("en_desc") or "",
@@ -321,7 +313,6 @@ def _ai_parse_recipe(raw: str) -> tuple[dict, list]:
     text = re.sub(r"\s*```$", "", text)
     parsed = json.loads(text)
     ingredients = parsed.pop("ingredients", [])
-    parsed["data_quality"] = "needs_review"
     return parsed, ingredients
 
 
@@ -537,7 +528,7 @@ def _view_list() -> None:
                     st.rerun()
 
     # Filters
-    fc1, fc2, fc3, fc4, fc5 = st.columns([2.5, 2, 2, 2, 2])
+    fc1, fc2, fc3, fc4 = st.columns([3, 2, 2, 2])
     f_search  = fc1.text_input(
         "搜索", placeholder="🔍 搜索菜名…", label_visibility="collapsed",
     )
@@ -550,17 +541,8 @@ def _view_list() -> None:
     f_method  = fc4.selectbox(
         "烹饪方式", ["全部"] + METHODS, label_visibility="collapsed",
     )
-    f_quality = fc5.selectbox(
-        "数据质量",
-        ["全部"] + list(QUALITY_LABEL.values()),
-        label_visibility="collapsed",
-    )
-
-    qual_reverse = {v: k for k, v in QUALITY_LABEL.items()}
-    q_filter = qual_reverse.get(f_quality)
 
     recipes = get_all_recipes(
-        data_quality=q_filter,
         cooking_method=None if f_method == "全部" else f_method,
         search=f_search.strip() or None,
     )
@@ -581,11 +563,10 @@ def _view_list() -> None:
     for r in recipes:
         rc1, rc2 = st.columns([5.5, 1])
         with rc1:
-            ql = QUALITY_LABEL.get(r.get("data_quality", ""), "")
             wok  = " 🍳" if r.get("uses_wok")    else ""
             para = " ⚡" if r.get("is_parallel")  else ""
             t    = f"⏱{r['cook_time_min']}min" if r.get("cook_time_min") else ""
-            st.markdown(f"**{r['name']}**  {ql}{wok}{para}")
+            st.markdown(f"**{r['name']}**{wok}{para}")
 
             sub = []
             if r.get("category"):
@@ -655,7 +636,7 @@ def _view_detail() -> None:
         st.markdown(_cat_badges(recipe["category"]))
 
     # Metadata row
-    m1, m2, m3, m4, m5, m6, m7 = st.columns(7)
+    m1, m2, m3, m4, m5, m6 = st.columns(6)
     m1.metric("备菜难度", recipe.get("prep_difficulty") or "—")
     active = recipe.get("active_time_min") or recipe.get("cook_time_min")
     idle   = recipe.get("idle_time_min") or 0
@@ -666,7 +647,6 @@ def _view_detail() -> None:
     m4.metric("可并行",   "⚡ 是" if recipe.get("is_parallel") else "否")
     m5.metric("调料摄入", f"{int(float(recipe.get('condiment_ratio', 1.0)) * 100)}%")
     m6.metric("个人份量", f"{int(float(recipe.get('serving_ratio',   1.0)) * 100)}%")
-    m7.metric("数据质量", QUALITY_LABEL.get(recipe.get("data_quality", ""), "—"))
 
     if recipe.get("cooking_method"):
         st.markdown("**烹饪方式：**" + _method_tags(recipe["cooking_method"]))
@@ -809,14 +789,7 @@ def _view_form() -> None:
         format_func=lambda x: x or "（请选择）",
     )
 
-    col7, col8 = st.columns(2)
-    col7.text_input("自由标签（逗号分隔，如：快手, 家常）", key="rf_tags")
-    col8.selectbox(
-        "数据质量",
-        list(QUALITY_LABEL.keys()),
-        format_func=lambda x: QUALITY_LABEL[x],
-        key="rf_quality",
-    )
+    st.text_input("自由标签（逗号分隔，如：快手, 家常）", key="rf_tags")
     st.text_area("个人备注（可选）", key="rf_notes", height=80)
 
     # ── Cuisine & Pairings ───────────────────────────────
@@ -952,7 +925,6 @@ def _view_form() -> None:
             "is_parallel":      bool(st.session_state.get("rf_parallel")),
             "category":         cat,
             "tags":             tags,
-            "data_quality":     st.session_state.get("rf_quality", "needs_review"),
             "notes":            st.session_state.get("rf_notes") or None,
             "condiment_ratio":  st.session_state.get("rf_condiment_ratio", 100) / 100,
             "serving_ratio":    st.session_state.get("rf_serving_ratio",   100) / 100,

@@ -27,7 +27,7 @@ CREATE TABLE IF NOT EXISTS recipes (
     is_parallel     INTEGER NOT NULL DEFAULT 0,   -- 1=可与其他菜同时进行
     category        TEXT NOT NULL DEFAULT '[]',   -- JSON array: ["半蛋白半素","菜肴"]（荤素维度+形态维度）
     tags            TEXT NOT NULL DEFAULT '[]',   -- JSON array
-    data_quality    TEXT NOT NULL DEFAULT 'needs_review', -- complete/needs_review/estimated
+    -- NOTE: no data_quality column. See migration 17 — do not add one back.
     notes           TEXT,
     created_at      TEXT NOT NULL DEFAULT (datetime('now', 'localtime')),
     last_cooked     TEXT
@@ -443,11 +443,34 @@ def migrate_database() -> None:
         if n_cir:
             print("  migration: dropped stale user_settings.condiment_intake_ratio")
 
+        # 17. Drop recipes.data_quality — a hand-maintained label that nothing
+        #     computed from. The recommender, the nutrition engine, the PDF and
+        #     the family view all ignored it; its only functional reader was a
+        #     filter in seed_missing_inventory.py that tested for a fourth value
+        #     ("mock") the UI could neither produce nor display.
+        #
+        #     It decayed because AI intake hardcoded every new recipe to
+        #     'needs_review' while clearing it was manual — set automatically,
+        #     cleared never. It ended at 260/262 'complete', 0 'estimated', and
+        #     the two rows still flagged had complete gram weights, i.e. the flag
+        #     was wrong about them too.
+        #
+        #     What it was reaching for is now measured rather than declared:
+        #     🩺 营养数据体检 finds ingredients with missing/hollow nutrition data,
+        #     and compute_fullday() reports what priced at zero.
+        #
+        #     Dropped rather than pinned-and-ignored on purpose: ingredients.
+        #     intake_ratio was left in place when it was retired (migration 16)
+        #     and an AI import prompt read it back off the table definition and
+        #     started writing to it again. Don't add this column back.
+        r_cols = [r[1] for r in conn.execute("PRAGMA table_info(recipes)").fetchall()]
+        if "data_quality" in r_cols:
+            conn.execute("ALTER TABLE recipes DROP COLUMN data_quality")
+            print("  migration: dropped recipes.data_quality")
+
         conn.commit()
     finally:
         conn.close()
-
-
 
 
 def get_connection() -> sqlite3.Connection:

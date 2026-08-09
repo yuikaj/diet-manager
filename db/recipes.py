@@ -41,7 +41,6 @@ def _insert_ingredient(conn, recipe_id: str, ing: dict) -> None:
 
 def get_all_recipes(
     category: Optional[str] = None,
-    data_quality: Optional[str] = None,
     cooking_method: Optional[str] = None,
     search: Optional[str] = None,
 ) -> list:
@@ -50,8 +49,6 @@ def get_all_recipes(
     if category:
         # category 存为 JSON 数组，用 LIKE 匹配数组内包含该值
         sql += ' AND category LIKE ?'; params.append(f'%"{category}"%')
-    if data_quality:
-        sql += " AND data_quality=?";   params.append(data_quality)
     if cooking_method:
         # cooking_method is stored as JSON array, e.g. '["炒","蒸"]'
         sql += ' AND cooking_method LIKE ?'; params.append(f'%"{cooking_method}"%')
@@ -112,10 +109,10 @@ def create_recipe(data: dict, ingredients: list) -> str:
         """INSERT INTO recipes
            (id, name, source_url, cooking_method, uses_wok, prep_difficulty,
             active_time_min, idle_time_min, cook_time_min,
-            is_parallel, category, tags, data_quality, notes,
+            is_parallel, category, tags, notes,
             condiment_ratio, serving_ratio, steps, en_name, en_desc, zh_desc,
             cuisine, pairing_ids)
-           VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+           VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
         (
             recipe_id, data["name"], data.get("source_url"),
             json.dumps(data.get("cooking_method", []), ensure_ascii=False),
@@ -125,7 +122,6 @@ def create_recipe(data: dict, ingredients: list) -> str:
             1 if data.get("is_parallel") else 0,
             json.dumps(data.get("category", []), ensure_ascii=False),
             json.dumps(data.get("tags", []), ensure_ascii=False),
-            data.get("data_quality", "needs_review"),
             data.get("notes") or None,
             float(data.get("condiment_ratio", 1.0)),
             float(data.get("serving_ratio", 1.0)),
@@ -152,7 +148,7 @@ def update_recipe(recipe_id: str, data: dict, ingredients: list) -> None:
         """UPDATE recipes SET
            name=?, source_url=?, cooking_method=?, uses_wok=?, prep_difficulty=?,
            active_time_min=?, idle_time_min=?, cook_time_min=?,
-           is_parallel=?, category=?, tags=?, data_quality=?, notes=?,
+           is_parallel=?, category=?, tags=?, notes=?,
            condiment_ratio=?, serving_ratio=?, steps=?, en_name=?, en_desc=?, zh_desc=?,
            cuisine=?, pairing_ids=?
            WHERE id=?""",
@@ -165,7 +161,6 @@ def update_recipe(recipe_id: str, data: dict, ingredients: list) -> None:
             1 if data.get("is_parallel") else 0,
             json.dumps(data.get("category", []), ensure_ascii=False),
             json.dumps(data.get("tags", []), ensure_ascii=False),
-            data.get("data_quality", "needs_review"),
             data.get("notes") or None,
             float(data.get("condiment_ratio", 1.0)),
             float(data.get("serving_ratio", 1.0)),

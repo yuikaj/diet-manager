@@ -27,10 +27,9 @@ from db.inventory import (
 # ─── Recipes ────────────────────────────────────────────────
 
 @st.cache_data(ttl=30, show_spinner=False)
-def get_all_recipes_cached(category=None, data_quality=None, cooking_method=None, search=None):
+def get_all_recipes_cached(category=None, cooking_method=None, search=None):
     return _get_all_recipes(
         category=category,
-        data_quality=data_quality,
         cooking_method=cooking_method,
         search=search,
     )

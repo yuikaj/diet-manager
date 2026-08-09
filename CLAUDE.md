@@ -848,6 +848,41 @@ breakdown，`missing` 从未被读取。唯一会显示它的 `_meal_card()` 只
 （本地开发照旧），但侧边栏会常驻一行提示，让"没有鉴权"这件事不再是一个空
 环境变量里的隐藏属性。依赖 `pyjwt[crypto]`，已加进 requirements.txt。
 
+### 43. `data_quality` 退役（migration 17，真删列）
+
+**这个字段已从 `recipes` 表删除，不要加回来。**
+
+它是个手工维护的标签（`complete` / `needs_review` / `estimated`），但**没有任何
+计算读它**——推荐器、营养引擎、PDF、今夜のおすすめ全都不碰。全仓唯一的功能性
+消费者是 `seed_missing_inventory.py` 里的
+`if r.get("data_quality") not in ("complete", "mock"): continue`，而 `"mock"`
+**根本不在 UI 的词表里**（`QUALITY_LABEL` 只有三个值），既产生不了也显示不了——
+又一处第 33a 条那种词表漂移。
+
+**它为什么会烂掉**：`views/recipes.py` 的 AI 入库硬编码
+`parsed["data_quality"] = "needs_review"`，而清除它是手动的。**自动置位、手动清除**
+的字段必然趋向"全是默认值"或"全被无视"。退役时的实际分布：
+
+| 值 | 条数 |
+|---|---|
+| `complete` | 260（99.2%）|
+| `needs_review` | 2 |
+| `estimated` | **0**（这个状态从未被用过）|
+
+而且那 2 条 `needs_review` 的标记本身是**错的**——逐条查过，食材克重全齐。
+
+**它想表达的东西现在是被测量出来的，不是被声明的**：「🩺 营养数据体检」找出没有
+营养数据 / 空壳的食材，`compute_fullday()` 返回 `missing` 报告哪些按 0 计入了。
+测量出来的信号赢了手工维护的标签——这正是它没人维护的根本原因。
+
+**为什么是真 DROP 而不是"留列不读"**：`ingredients.intake_ratio` 退役时选了后者
+（migration 16），结果 AI 入库的 prompt 照着表结构把那个废弃列抄进了 JSON schema，
+Gemini 开始往里写值，`plan.py`/`tonight.py` 的双重打折让钠算错 10%（第 33a 条）。
+本机 sqlite 3.49 支持 `ALTER TABLE DROP COLUMN`，所以这次删干净了：schema、
+`db/recipes.py` 的 INSERT/UPDATE、`get_all_recipes()` 的参数、`utils/cache.py` 的
+签名、菜谱库的筛选下拉/列表徽章/详情页 metric（7 列→6 列）/表单 selectbox、
+两个 seed 脚本，全部一并清除。
+
 ### 41. 已知但暂不处理
 
 - **`utils/nutrition_lookup.py` 里 `calc_nutrition()` 的入参 key 也叫 `intake_ratio`**，和刚废弃的 DB 列同名。它指的是"这次计算对该食材打几折"，是计算层参数不是数据列。改名要动所有调用点，暂留——但读代码时注意区分。

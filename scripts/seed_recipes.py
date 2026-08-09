@@ -205,8 +205,8 @@ def seed(skip_existing: bool = True) -> None:
             """
             INSERT INTO recipes
               (id, name, cooking_method, uses_wok, cook_time_min, is_parallel,
-               prep_difficulty, category, tags, data_quality)
-            VALUES (?,?,?,?,?,?,?,?,?,?)
+               prep_difficulty, category, tags)
+            VALUES (?,?,?,?,?,?,?,?,?)
             """,
             (
                 rid,
@@ -218,7 +218,6 @@ def seed(skip_existing: bool = True) -> None:
                 diff,
                 json.dumps(cats, ensure_ascii=False),
                 "[]",
-                "mock",
             ),
         )
         for (iname, amt, is_cond, ratio) in ings:
