@@ -883,6 +883,35 @@ Gemini 开始往里写值，`plan.py`/`tonight.py` 的双重打折让钠算错 1
 签名、菜谱库的筛选下拉/列表徽章/详情页 metric（7 列→6 列）/表单 selectbox、
 两个 seed 脚本，全部一并清除。
 
+### 44. 算术口径回归测试（`tests/test_nutrition_math.py`）
+
+三轮审查下来，**每个 bug 都是同一个形状**：不抛异常、只算错数字、几个月后靠人读代码
+才发现。而且根因反复是同一个——**一条规则被复制到多处然后悄悄漂移**，已经命中四次：
+
+| 漂移的规则 | 曾有几份实现 | 收敛到 |
+|---|---|---|
+| 克重转换 | 3 | `recipe_ings_for_two()` |
+| 库存可用性 | 3 | `is_available()` |
+| 调料摄入比例 | 3 代 | `recipes.condiment_ratio` |
+| 占锅判定 | 2 处互相矛盾 | `wok_minutes()` |
+
+这些收敛出来的函数正是最该钉住的东西。31 个测试、0.01 秒，**完全 hermetic**：
+营养查询被 stub 掉，不碰 `data/diet.db`、不写营养缓存、不联网（往生产缓存里写东西，
+正是这些测试要防的那类静默污染）。用 stdlib `unittest`，不需要装 pytest。
+
+```
+python3.9 -m unittest discover -s tests
+```
+
+**测试本身也验证过**：把 9 个历史 bug 逐个注入一份 `git checkout-index` 出来的副本
+（外食被 ÷2、占锅读 cook_time_min、`intake_ratio` 双重打折、`missing` 不再上报、
+库存可用性回退成旧判据…），**9/9 全部变红**。测试通过不等于测试有效，这一步不能省——
+第一次跑 mutation 时因为 `tests/` 没被 `checkout-index` 导出（文件还没提交），
+`unittest discover` 从 site-packages 捞到了一个第三方测试，导致每个 mutation 都得到
+假阳性的"被抓到"。**做 mutation 验证一定要先确认基线是绿的、且跑的是你以为的那些测试。**
+
+改动营养计算、库存判断、推荐器权重之后请跑一次。
+
 ### 41. 已知但暂不处理
 
 - **`utils/nutrition_lookup.py` 里 `calc_nutrition()` 的入参 key 也叫 `intake_ratio`**，和刚废弃的 DB 列同名。它指的是"这次计算对该食材打几折"，是计算层参数不是数据列。改名要动所有调用点，暂留——但读代码时注意区分。
@@ -974,6 +1003,7 @@ Gemini 开始往里写值，`plan.py`/`tonight.py` 的双重打折让钠算错 1
 | `scripts/ai_fill_fat_detail.py` | Gemini 按脂肪贡献量排序补细分，`--top 46` 覆盖 80% 摄入 |
 | `scripts/ai_fill_micronutrients.py` | Gemini 按用量排序补维A/镁/锌等，`--nutrient vita --top 40` |
 | `scripts/repair_curated_drift.py` | 把缓存里的人工修正写回 `local_nutrition.json`（见第 42 条 c），幂等 |
+| `tests/test_nutrition_math.py` | 算术口径回归测试，`python3.9 -m unittest discover -s tests`（见第 44 条）|
 
 ## 运行环境
 
@@ -981,6 +1011,7 @@ Gemini 开始往里写值，`plan.py`/`tonight.py` 的双重打折让钠算错 1
 - 启动：`python3.9 -m streamlit run app.py`
 - DB：`data/diet.db`，通过 `python3.9 db/init_db.py` 初始化（幂等）
 - 首次使用语义搜索：`python3.9 scripts/build_recipe_embeddings.py`（或在菜谱库 UI 点击初始化按钮）
+- **改动营养/库存/推荐相关逻辑后请跑**：`python3.9 -m unittest discover -s tests`（31 个测试，约 0.01 秒，不碰数据库也不联网）
 
 ## 生产环境（这台 Mac 24 小时常驻，见第 18 条）
 
