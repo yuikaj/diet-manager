@@ -21,8 +21,14 @@ PRD 位置：`diet_system_PRD.md`（项目根目录）。实现前必须阅读�
 
 ## 与原始 PRD 的偏差
 
-### 1. Phase 3 — 爬虫已废弃，改用 Gemini AI 清洗
+### 1. Phase 3 — 爬虫已删除，改用 Gemini AI 清洗
 下厨房加强了反爬，爬虫方案放弃。用户通过其他方式下载菜谱数据后，使用 `scripts/clean_recipes_ai.py`（Gemini Flash，JSON 模式）批量清洗和结构化，写入 DB。
+
+**`scripts/scrape_xiachufang.py` 已于 2026-08 删除**（连同 requirements 里注释掉的
+beautifulsoup4/lxml）。它只是用户把自己收藏的菜谱一次性搬下来的工具，任务早已完成，
+无人 import。留着的实际代价是它在持续散播错误约定——现存 7 条带 `荤菜` 分类的菜谱
+就来自它（`category = ["荤菜"] + form_tags`），而全系统认的是
+`纯蛋白/半蛋白半素/纯素`。要找它请查 git 历史。
 
 ### 2. Phase 6 实现顺序后移
 Phase 7（全日营养）和 Phase 8（PDF 打印）先于 Phase 6 完成。Phase 6 已补全：`utils/semantic_search.py`（ChromaDB 语义搜索）+ `utils/nutrition_advisor.py`（Gemini 营养顾问，3次/天限制）+ `scripts/build_recipe_embeddings.py`（一次性建索引脚本）。
