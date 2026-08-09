@@ -900,6 +900,20 @@ Gemini 开始往里写值，`plan.py`/`tonight.py` 的双重打折让钠算错 1
 
 4. **多样性降权 (Category Cooldown)**：引入品类冷却时间。如果近期连续食用"虾类"，即使库存充足，也自动调低相关菜系的推荐权重，强制进行物种多样性轮换。
 
+5. **开启 Cloudflare Access 令牌校验（安全纵深，代码已就绪）**：应用层目前**没有任何鉴权**——`.env` 的 `APP_ACCESS_PASSWORD` 为空，`_check_password()` 无条件放行。当前唯一的锁是 Cloudflare Access，而 **cloudflared 是无条件转发的，它不知道 Access 到底有没有验过人**。策略被停用 / 会话配置改错 / Application 域名字段填错（第 18 条记录已踩过一次）都会让 tunnel 照常工作而中间那道锁消失，`diet.<域名>` 变成公网上零认证的入口。
+
+   代码已经写好了（`app.py:_check_cf_access` + `config.py`，依赖 `pyjwt[crypto]` 已在 requirements），**只差填两个值**：
+   - `CF_ACCESS_TEAM_DOMAIN` — Zero Trust 后台左上角团队名，形如 `yourteam.cloudflareaccess.com`
+   - `CF_ACCESS_AUD` — Access → Applications → diet 应用 → Overview → `Application Audience (AUD) Tag`
+
+   填上后源站会自己按 Cloudflare 公钥验签名 / aud / exp，没通过 Access 的请求在这边也被拒。两者留空则整段跳过（当前状态）。
+
+   **注意只检查 header 存在是没用的**：Access 一旦关掉，边缘就不再覆盖客户端自带的 `Cf-Access-Jwt-Assertion`，谁都能伪造，所以必须验签名。
+
+   **开启的副作用**：`http://127.0.0.1:8501` 本机直连会被拒（本机请求不经过 Cloudflare、没有令牌），以后自己也得走 `https://diet.<域名>`；`streamlit.testing.v1.AppTest` 同理会被挡，本地调试时需临时清空这两个值。
+
+   优先级不高——现在的"回环绑定 + Access"已经堵住了局域网直连那条路，这条是防"Access 自身失效"的第二道锁。侧边栏原本有一行提示，已按用户要求移除。
+
 ---
 
 ## 已知问题 / 待决策

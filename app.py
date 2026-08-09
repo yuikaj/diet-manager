@@ -189,12 +189,6 @@ if not _check_cf_access():
 if not _check_password():
     st.stop()
 
-# Neither gate is active. That is a legitimate local-dev setup, but on the
-# always-on Mac it means the app trusts Cloudflare entirely — worth saying out
-# loud rather than leaving as a silent property of an empty .env value.
-_NO_APP_AUTH = not config.APP_ACCESS_PASSWORD and not (
-    config.CF_ACCESS_TEAM_DOMAIN and config.CF_ACCESS_AUD)
-
 
 @st.cache_resource(show_spinner=False)
 def _init_database_once():
@@ -236,11 +230,6 @@ with st.sidebar:
     st.divider()
     page_label = st.radio("导航", list(PAGES.keys()),
                           key="_nav_radio", label_visibility="collapsed")
-
-    if _NO_APP_AUTH:
-        st.caption("🔓 应用层未设鉴权，安全性完全依赖 Cloudflare Access。"
-                   "在 `.env` 里填 `CF_ACCESS_TEAM_DOMAIN` + `CF_ACCESS_AUD` "
-                   "即可开启第二道校验。")
 
     motd_tag = _mimi_of_the_day()
     if motd_tag:
