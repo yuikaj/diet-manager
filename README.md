@@ -57,7 +57,6 @@ USDA_API_KEY=...      # USDA FoodData Central key (free at fdc.nal.usda.gov)
 
 | Script | Purpose |
 |--------|---------|
-| `scripts/clean_recipes_ai.py` | Batch-clean raw recipe data via Gemini (ingredients, steps, category) |
 | `scripts/seed_nutrition_ai.py` | Batch-fill nutrition data via Gemini + USDA grounding |
 | `scripts/gen_recipe_descriptions.py` | Generate English names and taglines for recipes (for PDF menu) |
 | `scripts/build_recipe_embeddings.py` | One-time index all recipes into ChromaDB |

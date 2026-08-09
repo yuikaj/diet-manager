@@ -22,13 +22,25 @@ PRD 位置：`diet_system_PRD.md`（项目根目录）。实现前必须阅读�
 ## 与原始 PRD 的偏差
 
 ### 1. Phase 3 — 爬虫已删除，改用 Gemini AI 清洗
-下厨房加强了反爬，爬虫方案放弃。用户通过其他方式下载菜谱数据后，使用 `scripts/clean_recipes_ai.py`（Gemini Flash，JSON 模式）批量清洗和结构化，写入 DB。
+下厨房加强了反爬，爬虫方案放弃。用户通过其他方式下载菜谱数据后，曾用 `scripts/clean_recipes_ai.py`（Gemini Flash，JSON 模式）批量清洗和结构化写入 DB。该阶段已结束，脚本已删除（见下）。
 
-**`scripts/scrape_xiachufang.py` 已于 2026-08 删除**（连同 requirements 里注释掉的
-beautifulsoup4/lxml）。它只是用户把自己收藏的菜谱一次性搬下来的工具，任务早已完成，
-无人 import。留着的实际代价是它在持续散播错误约定——现存 7 条带 `荤菜` 分类的菜谱
-就来自它（`category = ["荤菜"] + form_tags`），而全系统认的是
-`纯蛋白/半蛋白半素/纯素`。要找它请查 git 历史。
+**整条导入管线已于 2026-08 退役**，`scripts/scrape_xiachufang.py` 和
+`scripts/clean_recipes_ai.py` 双双删除（连同 requirements 里注释掉的
+beautifulsoup4/lxml）。要找它们请查 git 历史。
+
+- **爬虫**：只是把用户自己收藏的菜谱一次性搬下来，任务早已完成、无人 import。
+  留着的实际代价是它在持续散播错误约定——那 7 条带 `荤菜` 分类的菜谱就来自它
+  （`category = ["荤菜"] + form_tags`），而全系统认的是 `纯蛋白/半蛋白半素/纯素`。
+  那 7 条本身也已删除（正文导出到 `retired_recipes_2026-08-08.md`，gitignored，
+  用户会手动重录）。
+- **批量清洗**：它存在的理由就是消化那批导入数据。新菜谱走菜谱库的
+  「⚡ AI 入库」（`views/recipes._view_ai_onboard`），做的是同一件事而且是在录入
+  当时就做完。清完之后 `needs_review` 只剩 2 条，且都不需要它。
+
+**如果将来又要批量改存量菜谱，不要复活这两个脚本**——写新的，并且照第 42 条 f 的
+教训来：category 要**合并**不能整段覆盖（否则形态维度被抹掉，菜就永久退出晚餐推荐）、
+时间要写 `active_time_min`/`idle_time_min` 而不是只写 `cook_time_min`、难度词表是
+`简单/中等/繁琐`、默认必须有 `--dry-run` 和范围过滤。
 
 ### 2. Phase 6 实现顺序后移
 Phase 7（全日营养）和 Phase 8（PDF 打印）先于 Phase 6 完成。Phase 6 已补全：`utils/semantic_search.py`（ChromaDB 语义搜索）+ `utils/nutrition_advisor.py`（Gemini 营养顾问，3次/天限制）+ `scripts/build_recipe_embeddings.py`（一次性建索引脚本）。
@@ -131,7 +143,7 @@ PRD 描述的是三级降级；实际实现了**四级降级**（SQLite cache �
 1. 粘贴任意格式菜谱原文 → Gemini 解析（步骤内嵌食材克重、单位换算、分类判断、双语描述）
 2. 预览解析结果（食材分主料/调料展示，步骤默认展开）→ 确认入库 + 自动建 ChromaDB 索引
 3. 触发营养查询（四级降级），缺失食材显示 CLI 补充命令提示
-- Prompt 基于 `clean_recipes_ai.py` 风格升级，使用 `gemini-2.0-flash`
+- Prompt 基于当年 `clean_recipes_ai.py`（已删除）的风格升级
 - 同时生成 `en_name`/`zh_desc`/`en_desc` 三个描述字段
 
 ### 12. 个人摄入份量（serving_ratio）
@@ -770,7 +782,7 @@ migration，确认被重置。
 冬瓜/番茄）都在 `--force` 的射程内。现在这些 source 受保护，要覆盖得显式加
 `--overwrite-manual`。
 
-**f. `clean_recipes_ai.py` 是个装了引信的脚本，而文档还在推荐运行它**
+**f. `clean_recipes_ai.py` 是个装了引信的脚本，而文档还在推荐运行它**（现已随导入管线一并删除，教训保留在第 1 条）
 
 它把 `category` 写成**裸字符串**（只有荤素维度），于是形态维度 `菜肴` 被抹掉 →
 `recommender` 的 `_DINNER_CATS` 过滤把这道菜**永久排除出晚餐推荐**。另外三处：
@@ -861,7 +873,7 @@ breakdown，`missing` 从未被读取。唯一会显示它的 `_meal_card()` 只
 
 2. **Gemini 模型**：`gemini-2.0-flash` 已不可用（免费额度归零，见第 32 条）。现役：app 内 AI 功能与批量脚本用 `gemini-flash-lite-latest`（高配额），营养顾问用 `gemini-2.5-flash`（25 RPD + 应用层 3次/天）。`scripts/seed_nutrition_ai.py` 里若仍写着 2.0-flash 需要改。
 
-3. **菜谱数据质量**：DB 中还有 **9** 条 `needs_review` 菜谱（早期文档写的"约 149 条"已过期，现在 260 条是 complete）。可用 `python3.9 scripts/clean_recipes_ai.py --needs-review --dry-run` 先看会改什么，再去掉 `--dry-run`。**别直接 `--all`**——那是全量重写 269 条。
+3. ~~**菜谱数据质量**~~（已收尾）：早期文档写的"约 149 条 `needs_review`"早就过期。删掉 7 条爬虫时代的备忘录条目后只剩 **2 条**（红烧肉（鳝筒/目鱼）、雪菜蒸黄鱼），而且这两条食材克重都是齐的，`needs_review` 只是没人去翻的旧标记——在编辑页把「数据质量」改成 ✅ 即可，不需要跑 AI。批量清洗脚本已删除，见第 1 条。
 
 4. **en_name/en_desc 覆盖率**：`gen_recipe_descriptions.py` 已批量生成，但部分菜谱可能因 Gemini 配额耗尽未完成。可用 `--dry-run` 查看缺口，`--force` 强制重新生成。
 
@@ -905,7 +917,6 @@ breakdown，`missing` 从未被读取。唯一会显示它的 `_meal_card()` 只
 | `data/ingredient_translations.json` | 中文→英文食材翻译，用于 USDA 查询 |
 | `data/chroma/` | ChromaDB 持久化目录（recipes 集合，cosine 距离） |
 | `scripts/seed_nutrition_ai.py` | Gemini 批量填充营养数据，支持 `--manual-update --data "..."` |
-| `scripts/clean_recipes_ai.py` | Gemini 批量清洗菜谱结构（食材克重、步骤、分类） |
 | `scripts/gen_recipe_descriptions.py` | Gemini 批量生成 en_name/en_desc/zh_desc，支持 `--recipe`/`--force`/`--dry-run` |
 | `scripts/build_recipe_embeddings.py` | 一次性建立 ChromaDB 索引（全量菜谱） |
 | `scripts/backup_to_icloud.py` | 每日备份到 iCloud，并顺带调用 backup_to_git（见第 24/31 条） |
