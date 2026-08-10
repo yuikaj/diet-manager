@@ -46,20 +46,25 @@ beautifulsoup4/lxml）。要找它们请查 git 历史。
 Phase 7（全日营养）和 Phase 8（PDF 打印）先于 Phase 6 完成。Phase 6 已补全：`utils/semantic_search.py`（ChromaDB 语义搜索）+ `utils/nutrition_advisor.py`（Gemini 营养顾问，3次/天限制）+ `scripts/build_recipe_embeddings.py`（一次性建索引脚本）。
 
 ### 3. 营养数据系统大幅扩展
-PRD 描述的是三级降级；实际实现了**四级降级**（SQLite cache → local_nutrition.json → USDA API → 用户自定义），并扩展了完整工具链：
+PRD 描述的是三级降级；实际实现了 **3 层查询 + 1 层兜底**（SQLite cache → local_nutrition.json → USDA API → `None`），并扩展了完整工具链。
+
+> 早期文档把第 4 层写作"用户自定义"，但 `lookup_ingredient()` 第 4 层就是 `return None`（"unknown — caller decides"，调用方据此进 `missing` 警告）。"用户自定义"指的是**写入**入口（`🗄️ 食材库` 的人工修正 → `_mirror_to_local` / `upsert_local_entry`），它写的是第 1、2 层，不是一个独立的查询 tier。
 - `scripts/seed_nutrition_ai.py`：Gemini + Google Search grounding 批量填充营养数据，支持 `--recipe`、`--ingredient`、`--manual-update` 等模式
 - USDA `fdcId` 存入缓存，食材明细表显示可点击 🔗 链接方便核验
 - `local_nutrition.json` 中已修正 USDA 错误匹配（冬瓜、番茄）并补充常见食材（鸡蛋等）
 
 ### 4. 调料摄入比例改为 per-recipe
-原 PRD 设计为全局设置（Settings 页 25% 滑块）。现改为每道菜独立字段 `condiment_ratio`，默认 1.0（100%）。DB migration step 7 已将原 0.25 全部更新为 1.0。Settings 页全局滑块已移除。
+原 PRD 设计为全局设置（Settings 页 25% 滑块）。现改为每道菜独立字段 `condiment_ratio`，默认 1.0（100%）。Settings 页全局滑块已移除（设置页内联在 `app.py`，仓库里没有 `views/settings.py`）。
+
+> ⚠️ **step 7 已经不存在了**（见第 42 条 a）：它那条无条件 `UPDATE … WHERE condiment_ratio=0.25` 每次启动都在把用户选的 25% 打回 100%，已整段删除、只留注释。本条早期版本写的"step 7 已将原 0.25 全部更新为 1.0"是过期描述。
+> 另注：`data/diet.db` 里该列的 **DEFAULT 实际是 0.25**（列建得比 step 4 的 ALTER 早，那条 ALTER 在这个库上从未执行）。应用层写入总是显式带值，只有绕过应用层的裸 INSERT 会踩到。
 
 ### 5. 分类体系全面重构
 原分类混用荤素维度（荤/素/荤素）与形态维度（汤/凉拌/主食），语义混乱。已重构为：
 - **荤素维度**（可留空）：荤、素、荤素 — 记录肉类情况，用于推荐器食材多样性策略
 - **形态维度**（单选）：菜肴、主食、甜点、早餐、饮料、冷冻、预制
 - "汤"和"凉拌"从 category 迁移至 `cooking_method` 字段
-- DB migration step 8 已完成全量迁移（246 条菜谱）
+- DB migration step 8 已完成全量迁移（246 条菜谱——这是当时那一次运行的条数，代码里没有记录，当前库已是 262 条）
 - 晚餐推荐器仅从 `菜肴` + `主食` 中取菜（`_DINNER_CATS` 过滤）
 
 ### 6. 晚餐结构化推荐
@@ -117,7 +122,7 @@ PRD 描述的是三级降级；实际实现了**四级降级**（SQLite cache �
 - **晚餐主食**：可选 🍚 白米饭（默认 100g）/ 🚫 不吃 / ✏️ 自定义，独立于菜肴营养计算
 - **晚餐临时加菜**（`fd_dinner_addons_txt`）：独立 expander，应对"今日乱炖/酸菜鱼里临时加莴笋/打个鸡蛋"等场景。文本按 `食材名 克数 单位` 格式逐行输入（**填总克数**，与菜肴一起 ÷2 算每人份），nutrition.py 和 plan.py 备餐控制台共用同一 widget key
 - **保存按钮**改为 primary 蓝色，置于计算结果上方，醒目易找
-- **7日分析**新增：食材多样性（唯一食材数、水果品种）、DRI 热力图（14 种营养素，✅🟡🔴 三色）
+- **7日分析**新增：食材多样性（唯一食材数、水果品种）、DRI 热力图（**15 种**营养素，✅🟡🔴 三色——见第 30 条，`_HISTORY_DRI` 现为 15 条，加了饱和脂肪）
 - 新增 DB 列：`dinner_staple`、`ingredients_snapshot`、`total_nutrients_json`（migration step 11）
 
 ### 11b. AI 营养数据批量录入
@@ -222,7 +227,7 @@ PRD 描述的是三级降级；实际实现了**四级降级**（SQLite cache �
 
 ### 17. 性能优化：`utils/cache.py` 缓存层
 排查"感觉运行卡"问题后发现两处主因并修复：
-- **`init_database()` 曾在每次 rerun 都执行**：`app.py` 顶层无条件调用，Streamlit 每次任何页面的任何交互都会重跑整个脚本，导致建表 SQL + 14 步 migration 检查每次点击都跑一遍。改用 `@st.cache_resource` 包裹，全进程只跑一次。settings 页里重复的 `init_database()` 调用一并去掉。
+- **`init_database()` 曾在每次 rerun 都执行**：`app.py` 顶层无条件调用，Streamlit 每次任何页面的任何交互都会重跑整个脚本，导致建表 SQL + 全部 migration 检查（当时 14 步，现已到 step 17）每次点击都跑一遍。改用 `@st.cache_resource` 包裹，全进程只跑一次。settings 页里重复的 `init_database()` 调用一并去掉。
 - **零缓存的高频 DB 读**：`get_all_recipes()` / `get_all_inventory()` / `get_all_ingredients_grouped()` 在菜谱库、今日规划、营养分析、食愿之书、购物清单、推荐器等处反复调用，每次都开新连接查全表 + 解析 JSON，`plan.py` 单次 render 内甚至会连续调 `get_all_inventory()` 2-3 次。新增 `utils/cache.py`：`@st.cache_data` 包裹三者（inventory TTL=15s，recipes/ingredients TTL=30s），`toggle_in_stock`/`set_quantity`/`add_item`/`delete_item`/`toggle_perishable` 包装为"写入后自动 `.clear()`" 的版本，调用方无需手动记得失效缓存；`recipes.py`/`plan.py` 里的 create/update/delete/mark_cooked 调用点显式调 `invalidate_recipes_cache()`。
 - db/ 层保持无 streamlit 依赖（框架无关），缓存包装统一放在 `utils/cache.py`，视图和 `utils/recommender.py` 都改为从这里导入而非直接 `db.recipes`/`db.inventory`。
 - 顺带装了 `watchdog`（加入 requirements.txt），消除 Streamlit 无该模块时的轮询式文件监听警告。
@@ -302,13 +307,17 @@ PRD 描述的是三级降级；实际实现了**四级降级**（SQLite cache �
 ### 26. 营养目标个人化：热量 / 供能比例 / 补剂（`⚙️ 设置`）
 排查「1680 kcal 却显示 84% 达标」时挖出一串相互纠缠的问题，逐层修：
 
-**a. `target_kcal_per_day` 是个死设置**。它从项目初期就存在于 `user_settings`（值 1800），但**没有任何代码读过它**——所有 DRI 条都在跟 `_DRI` 里写死的 2000 比。现在 `get_kcal_target()` 读设置，`_dri()` 统一分发，营养面板/7日热力图/AI 建议三处共用。
+**a. `target_kcal_per_day` 是个死设置**。它从项目初期就存在于 `user_settings`（现值 **1700**，seed 默认值同；早期文档写的 1800 在代码和库里都不存在），但**没有任何代码读过它**——所有 DRI 条都在跟 `_DRI` 里写死的 2000 比。现在 `get_kcal_target()` 读设置，`_dri()` 统一分发，营养面板/7日热力图/AI 建议三处共用。
 
 **b. 只改热量会让各条 DRI 互相打架**。碳水 300g / 脂肪 65g 这些 FDA 标签值的前提就是 2000 kcal 饮食（300×4=1200 kcal 正好 60%）。目标降到 1700 后碳水还要求 300g，光碳水就占 71%，那条**永远不可能在不超热量的前提下达标**。
 
 **c. 各自按固定比例缩放也不行**。标签假设蛋白质只占 10%，而按体重算出来是 19%，三项加起来 108%。最终方案：三大营养素**统一由供能比例推导**（`get_macro_split()`，存 `macro_pct_*`），构造上必然合计 100%。当前设定 蛋白 25% / 脂肪 30% / 碳水 45%（AMDR 范围内：蛋白 10-35%、脂肪 20-35%、碳水 45-65%）。设置页可调，合计不等于 100% 不让保存。
 
-**d. 蛋白质有两套目标在打架**。`_results` 的蛋白质条用「体重×系数」，碳水/脂肪条用能量占比，同一页面上可能一个说达标一个说不足。现已全部走 `_dri()`。`views/plan.py` 的晚餐蛋白质目标也改为**全日目标的 35-45%**（原来是自己另算一套「两人体重×系数」）。
+**d. 蛋白质有两套目标在打架**。`_results` 的蛋白质条用「体重×系数」，碳水/脂肪条用能量占比，同一页面上可能一个说达标一个说不足。`views/plan.py` 的晚餐蛋白质目标改为**全日目标的 35-45%**（原来是自己另算一套「两人体重×系数」）。
+
+**这一条当年只修了一半，2026-08-10 才补完**：改掉的是 `_results` 的蛋白质**进度条**，而条上方那行「🥩 不足 / ✅ 达标 / 充裕」判定仍在调 `_protein_target()`（`(weight_a+weight_b) × 1.2~1.5`）。按当时设置代入，同一屏上并存两个目标：判定行 **72–90 g/人**、进度条 **106.25 g/人**——一顿 95 g/人的晚餐会同时显示「充裕」和一条只填到 89% 的进度条，正是本条开头描述的症状。更讽刺的是紧挨着的代码注释（"All four bars share one source of truth…"）写的就是这个修法。
+
+而且旧判定拿的是**全天**目标去比**一顿晚餐**，所以几乎任何晚餐都显示「不足」。现在 `_DINNER_PROTEIN_SHARE` 和 `_protein_target()` 都定义在 `views/nutrition.py`，`views/plan.py` 直接 import 同一个函数（两页共用同一个函数对象，不再各存一份），晚餐目标 = 全日 × 35–45% = **37.2–47.8 g/人**。面板 caption 也从「35–40%」改为「35–45%」。
 
 **e. 每日补剂**（`get_supplements()` / `daily_supplements`）：维D 这类靠食物极难达标，不记进来 DRI 条会一直是红的、失去预警意义。设置页可填维D/钙/铁，自动加进全日合计。
 
@@ -367,12 +376,14 @@ app 内的 AI 功能（AI 入库/AI 录入/库存解析/购物清单解析）用
 | 代 | 载体 | 处置 |
 |---|---|---|
 | 一代 | `user_settings.condiment_intake_ratio`（全局 25% 滑块，PRD 原设计） | migration 16 删除该行，`_user_settings_seeds()` 不再种 |
-| 二代 | `ingredients.intake_ratio`（per-食材，migration step 1） | 列保留（删列要重建表），migration 16 全量归一为 1.0，**代码全线不再读** |
+| 二代 | `ingredients.intake_ratio`（per-食材，migration step 1） | 列保留（删列要重建表），migration 16 全量归一为 1.0，**代码全线不再读**（写侧见下） |
 | 三代 | `recipes.condiment_ratio`（per-菜，migration step 4） | 当前唯一在用 |
 
 二代复活的经过值得记住：`views/recipes.py` 的 AI 入库 prompt 是照着 `ingredients` 表列清单写输出格式的，看到这个废弃列就把它抄进了 JSON schema，还编了段说明（"其余参考 condiment_ratio"——等于自己承认重复）。Gemini 于是把同一个 0.9 同时写进 `recipes.condiment_ratio` 和 8 个调料的 `intake_ratio`，而 `plan.py`/`tonight.py` 里早就存在的 `base_ratio * cond_r` 乘法立刻开始双重打折（0.81 而非 0.9），`nutrition.py` 却只乘一次 → **规划页看到的钠和存进 `daily_logs` 的钠差 10%**。
 
 **教训：废弃一个字段时，删列/删乘法/记文档三件事要一起做。留着的列迟早会被下一个照表结构写代码的人（或 prompt）捡回来。**
+
+**这条教训自己又应验了一次（2026-08-10 修）**：「代码全线不再读」当时只核了**读**侧。`scripts/seed_recipes.py` 的食材元组第 4 位一直在往这个废弃列里写 **35 处 `0.25` 和 5 处 `0.5`**，而 migration 16 会在下次启动把它们静默归一为 1.0——一个既没人读、值还会在用户背后变的列。现在插入时恒写 1.0，元组第 4 位标注为 RETIRED。
 
 **b. 唯一的克重口径入口 `recipe_ings_for_two()`（`views/nutrition.py`）**
 
@@ -488,7 +499,7 @@ is_available = (q is None) or (q > 0)     # 旧的推荐器逻辑
 区分：确实不含 → 0（真实数据），无法确定 → null（未知）。UI 靠这个区分
 "确实没吃到"和"没有数据"。
 
-**b. `--mains-only`（默认开）**：跳过调料。调料占菜谱克重 38%，但经
+**b. 默认只补主料**：跳过调料。（**flag 实际叫 `--all-ingredients`**，`store_true`，加上它才连调料一起补；脚本里没有 `--mains-only` 这个参数，早期文档写反了。）调料占菜谱克重 38%，但经
 condiment_ratio 折扣后实际摄入占比小得多，配额花在生抽老抽上不划算。
 
 **c. 噪音过滤**：「配菜」「食材」「步骤1」这类导入残渣不再消耗配额。
@@ -649,6 +660,8 @@ cornstarch`。
   `% DRI/人` 改成 `% 上限`
 - 图例改为两行，上限型那行的名单从 `_HISTORY_DRI` 自动生成，不会再漏
 
+**这一条也漏了一处，2026-08-10 补**：`_render_fat_breakdown`（脂肪细分那行 caption）没跟上，仍是 `sat > sat_limit * 0.8` 的旧阈值、且安全时返回**空字符串**——正好是本条列的第 2 个成因（"没有 ✅ 分支"）在同一个页面上的另一处实例。现已对齐 `_bar` 的 🚨/⚠️ 0.85/✅ 三档，标签也加了 `↓`。
+
 **教训**：同一个 `warn_over` 布尔量被用在"单顿 vs 全日"两种语境里，阈值却只有
 一个。加参数的时候要问一句"这个默认值在所有调用点都成立吗"。
 
@@ -738,6 +751,25 @@ migration，确认被重置。
 **教训：migration 里凡是 UPDATE 业务数据的语句，都要问一句"这个值用户会不会
 自己选"。一次性清洗写完就该删，留着它每次启动都在和用户抢方向盘。**
 
+**补记（2026-08-10）：无守卫的写数据语句不止那两条，现在还剩三条**，本条当年只
+点了 step 7 和 step 3。剩下的都是"自限于目标值"所以暂时无害，但形态与 step 7 完全
+相同，改动前请先想清楚：
+
+| 行为 | 步骤 | 现状 |
+|---|---|---|
+| `UPDATE inventory SET unit='份' WHERE item_type='quantity' AND unit<>'份'` | 3 | 方向已修正，但仍每次启动无条件跑 |
+| `UPDATE inventory SET category='other' WHERE category='staple_veg'` | 10 | 每次启动无条件跑 |
+| `UPDATE ingredients SET intake_ratio=1.0 WHERE intake_ratio<>1.0` | 16 | 每次启动无条件跑（刻意"pin 到 1.0"，但同样是在和写入方抢方向盘——见第 33 条 a 的补记） |
+| `DELETE FROM user_settings WHERE key='condiment_intake_ratio'` | 16 | 每次启动无条件跑 |
+
+**另：migration 步骤编号有三处坑**——① 最大编号是 **17**（不是文档多处写的 14 或
+1-16）；② 编号 **7 已空缺**，实际可执行步骤为 1-6、8-17 共 16 步；③ 物理顺序与编号
+不一致（10 排在 14 之后、5 排在 10 之后、6 排在 15 之后），其中 **step 6 的守卫用的是
+step 9 循环遗留的 `cols` 变量**而不是自己重新 `PRAGMA`——碰巧两者都是 `recipes` 的列
+表所以现在是对的，挪动顺序就会坏。文档从未记录的三步：**step 2**（`recipes.category`
+旧字符串 → JSON array）、**step 5**（`nutrition_cache` 加 vitd/vita/magnesium/zinc）、
+**step 6**（`recipes.steps`）。
+
 **b. AI 入库 prompt 用的荤素词表，全系统没一处认识**
 
 `_AI_PARSE_PROMPT` 让 Gemini 输出 `"荤"/"素"/"荤素"`，而 `CATEGORIES_MEAT` 和
@@ -774,6 +806,8 @@ migration，确认被重置。
 空壳复制进 tier-1 缓存 → 该食材"查到了"（不进缺失警告）但对每道菜贡献 0。
 实测 66 条，其中 `筋头巴脑 1200g`、`鸡脆骨 400g`、`腊肉`、`蟹棒`、`蛋饺` 是真食物。
 两处都补了守卫。存量数据没动——「🩺 营养数据体检」已经把它们列在"② 有记录但空壳"里。
+
+**补记（2026-08-10）**：其实是**三条**写入路径，当年只数了两条。`seed_nutrition_ai.py` 的 `--manual-update`（单条手动更新）既没有 kcal 守卫、也不走 `_is_protected`，既能写全 null 空壳、又能用模型猜测覆盖你对着产品标签录的数据（第 42 条 e 保护的正是这批 source）。现已补齐两个守卫，命中时 `sys.exit(1)` 而不是静默写入。
 
 **e. `--force` 会用模型猜测覆盖人工修正**
 
@@ -959,9 +993,22 @@ python3.9 -m unittest discover -s tests
 
 6. **语义搜索偏离**：当前的语义索引在处理“清淡一些”等模糊口味描述时存在偏移（由于向量空间中负面词汇的关联）。短期方案：手动在 UI 过滤或通过 cuisine/tag 硬过滤。
 
-7. **微量营养素仍有 ~14% 用量未覆盖**：维A/镁/锌回填到加权 86% 后停手（回填按用量排序，长尾收益递减）。想继续补：`python3.9 scripts/ai_fill_micronutrients.py --nutrient vita,magnesium,zinc --top 150`。脂肪细分同理，当前加权 83%。
+7. **微量营养素仍有 ~14% 用量未覆盖**：维A/镁/锌回填到加权 86% 后停手（回填按用量排序，长尾收益递减）。想继续补：`python3.9 scripts/ai_fill_micronutrients.py --nutrient vita,magnesium,zinc --top 150`（已核对：`--nutrient` 吃逗号分隔，`--top` 存在，三个名字都在脚本词表里）。脂肪细分同理，当前加权 83%。
+
+   ⚠️ **86% / 83% 都是一次性人工测算，代码里没有对应实现，无法重算或验证**。`fat_detailed` 那个覆盖率（`views/nutrition.py` 会提示"只有 X% 的脂肪有细分数据"）算的是**当次/当日实际摄入**的即时值，口径不是"全库加权"，别把两个数字当成同一个东西。同理第 36 条那张前后对比表里的百分比也只是当时跑出来的快照。
 
 8. **食愿之书「📖 卷宗」已存清单仍用 `st.columns`**：`views/wishlist.py` 的 `_list_view()`（展示已经写入书中的条目）还是分栏布局，在窄屏会被拆成多行——跟当初「➕ 录入新愿」浏览列表一样的问题，只是还没照 `st.container(horizontal=True)` 的模式重做。优先级不高（这里主要是查看，不是高频操作），但如果继续做手机端优化，这是下一个该动的地方。
+
+9. **单日详情的 ">5% 差异" 提示文案已过期**：`views/nutrition.py` 那句「另外「临时加菜」只在记录里留下了名字、没留克重，无法还原」是第 37 条时期的真话，但第 42 条 g 已经把加菜/外食**带克重**存进 `dinner_placeholder` 了。对那之后写入的记录这句话不成立（旧记录仍成立）。`_log_meal_sources` 的 docstring 区分了新旧，UI 文案没跟上。**没改**，因为文案要区分"这条记录是哪个时期写的"，不是一句话能替换掉的。
+
+10. **几处数据层的小漂移（不影响计算，但会误导核对）**：
+    - `胡萝卜` 缓存里 `usda_food_id=170500`，而 `en_name` 和第 36 条都写 FDC **170393** —— 食材明细里那个 🔗 会跳到另一条食物
+    - `红枣干` 缓存 `168152`，local json 的 note 写 `168151`
+    - `牛奶` 在 `local_nutrition.json` 里的 `note` 仍写着 "USDA FDC entry for whole milk, 3.25% milkfat"，而 `en_name` 和数值都已是 2% 超滤（第 38 条 a 改了数值没改 note）
+    - `db/nutrition.py` 顶部的 `_FIELDS` 是一份**缺 satfat/monofat/polyfat 的陈旧手写列表**，全项目零引用。按第 33 条 c 的教训（"两处共用 `_NUTRIENT_KEYS`，新增营养素不可能只加一半"），这种没人用的第二份字段清单正是下一个会被照抄的东西
+    - `utils/nutrition_lookup.py` 的 tier-1 **读**路径 `_row_to_nutrition` 仍逐字段手写，没走 `_NUTRIENT_KEYS`（写路径走了）
+
+11. **`USAGE.md` 有一处已失效的描述**：仍称默认早午餐来自 `_BFST_BASE`/`_LUNCH_BASE`，而这两个常量在代码里已彻底不存在（第 28 条的重构）。
 
 ---
 
@@ -970,7 +1017,7 @@ python3.9 -m unittest discover -s tests
 | 路径 | 说明 |
 |------|------|
 | `app.py` | 单页 Streamlit 入口，侧边栏导航，支持 `_nav_pending` 跨页跳转 |
-| `db/init_db.py` | SQLite schema 初始化（幂等），含 migration 逻辑（步骤 1-16） |
+| `db/init_db.py` | SQLite schema 初始化（幂等），含 migration 逻辑（编号到 **17**，其中 7 已空缺；编号与物理顺序不一致，见第 42 条 a 补记） |
 | `db/recipes.py` | 菜谱/食材 CRUD，含 `condiment_ratio`、`serving_ratio`、`en_name`/`en_desc`/`zh_desc` |
 | `db/daily_log.py` | 每日记录 CRUD，含 `dinner_staple`、`ingredients_snapshot`、`total_nutrients_json` |
 | `utils/cache.py` | `st.cache_data`/`st.cache_resource` 缓存层，包 `get_all_recipes`/`get_all_inventory`/`get_all_ingredients_grouped` 及写操作自动失效 |
