@@ -18,7 +18,7 @@ from utils.recommender import recommend
 from utils.pdf_generator import generate_daily_menu_pdf, open_pdf
 from views.nutrition import (
     get_pdf_nutrition_dict, get_fruits_list, remember_new_fruits,
-    recipe_ings_for_two,
+    recipe_ings_for_two, _DINNER_PROTEIN_SHARE, _protein_target,
 )
 
 # ── Session state keys ────────────────────────────────────────
@@ -127,26 +127,10 @@ def _parse_ph(text: str) -> list:
     return result
 
 
-# Share of the daily protein target that dinner is expected to cover. Matches
-# the "晚餐理想约 35–40%" guidance shown on the 营养分析 page.
-_DINNER_PROTEIN_SHARE = (0.35, 0.45)
-
-
-def _protein_target() -> tuple:
-    """(min, max) dinner protein for ONE person, as a slice of the daily target.
-
-    This used to be its own body-weight × multiplier calculation, which meant
-    今日规划 and 营养分析 scored protein against two unrelated targets — one could
-    say 达标 while the other said 不足 for the same meal. Both now derive from the
-    macro split configured in ⚙️ 设置.
-    """
-    try:
-        from views.nutrition import _dri
-        daily_1p = _dri()["protein"]
-    except Exception:
-        daily_1p = 106.0
-    lo, hi = _DINNER_PROTEIN_SHARE
-    return daily_1p * lo, daily_1p * hi
+# _DINNER_PROTEIN_SHARE / _protein_target now live in views.nutrition and are
+# imported above. Both pages used to keep their own copy: 今日规划 derived the
+# dinner target from the daily macro split while 营养分析 still used body weight ×
+# multiplier, so the same meal could be 达标 on one page and 不足 on the other.
 
 
 # ── Constraint checks ─────────────────────────────────────────

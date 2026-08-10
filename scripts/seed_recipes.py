@@ -15,7 +15,8 @@ from db.init_db import get_connection
 # ── Recipe data ───────────────────────────────────────────────────────────────
 # Each entry: (name, category[], cooking_method[], uses_wok, cook_time_min,
 #              is_parallel, prep_difficulty, ingredients[])
-# Ingredient tuple: (name, amount_g, is_condiment, intake_ratio)
+# Ingredient tuple: (name, amount_g, is_condiment, intake_ratio[RETIRED — ignored
+#              on insert; see the note at the INSERT below])
 # Names MUST match inventory item names for recommender inventory-check to work.
 
 RECIPES = [
@@ -220,14 +221,18 @@ def seed(skip_existing: bool = True) -> None:
                 "[]",
             ),
         )
-        for (iname, amt, is_cond, ratio) in ings:
+        # The 4th tuple element is the retired per-ingredient intake_ratio. The
+        # column is pinned to 1.0 (migration 16) and nothing reads it; seeding
+        # the old 0.25/0.5 values back in would just be silently reset on the
+        # next startup. Per-dish 折扣 lives in recipes.condiment_ratio now.
+        for (iname, amt, is_cond, _legacy_ratio) in ings:
             conn.execute(
                 """
                 INSERT INTO ingredients
                   (id, recipe_id, name, amount, unit, is_condiment, intake_ratio)
                 VALUES (?,?,?,?,?,?,?)
                 """,
-                (str(uuid.uuid4()), rid, iname, amt, "g", is_cond, ratio),
+                (str(uuid.uuid4()), rid, iname, amt, "g", is_cond, 1.0),
             )
         inserted += 1
 

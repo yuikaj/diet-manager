@@ -318,6 +318,19 @@ def main() -> None:
         per_100g = {f: (float(v) if v is not None else None) for f, v in
                     ((f, per_100g_raw.get(f)) for f in _FIELDS)}
 
+        # Same two guards the batch path applies. This was the third write path
+        # into local_nutrition.json and it had neither: a hollow entry would
+        # shadow USDA forever, and a model guess would overwrite the values you
+        # typed off a product label.
+        if per_100g.get("kcal") is None:
+            print(f"❌  {name}: 未查到热量数据，不写入（保持可重试）")
+            sys.exit(1)
+        if _is_protected(local_data.get(name)) and not args.overwrite_manual:
+            print(f"🔒  {name}: 已有人工核对过的数据"
+                  f"（source={local_data[name].get('source')}），未覆盖。"
+                  f"确需覆盖加 --overwrite-manual")
+            sys.exit(1)
+
         local_data[name] = {
             "en_name": entry.get("en_name", ""),
             "per_100g": per_100g,

@@ -151,21 +151,24 @@ def _dri() -> dict:
     return d
 
 
+# Share of the daily protein target that dinner is expected to cover. Defined
+# here and imported by 今日规划 — while each page kept its own copy, they scored
+# the same meal against unrelated targets.
+_DINNER_PROTEIN_SHARE = (0.35, 0.45)
+
+
 def _protein_target() -> tuple:
-    """Return (min_g, max_g) combined protein target for 2 people."""
-    try:
-        conn = get_connection()
-        rows = {r["key"]: r["value"] for r in conn.execute(
-            "SELECT key, value FROM user_settings"
-        ).fetchall()}
-        conn.close()
-        wa  = float(rows.get("weight_a", 65))
-        wb  = float(rows.get("weight_b", 55))
-        mn  = float(rows.get("protein_multiplier_min", 1.2))
-        mx  = float(rows.get("protein_multiplier_max", 1.5))
-        return (wa + wb) * mn, (wa + wb) * mx
-    except Exception:
-        return 144.0, 180.0
+    """(min, max) dinner protein for ONE person, as a slice of the daily target.
+
+    This used to be (weight_a + weight_b) × 1.2–1.5 — a whole-day figure for two
+    people derived from body weight — while the bar rendered a few lines below it
+    already used _dri()["protein"] (energy-share based). At the current settings
+    those two read 72–90 g and 106 g, so a 95 g/人 dinner was called 充裕 by the
+    line and shown at 89% by the bar on the same screen.
+    """
+    daily_1p = _dri()["protein"]
+    lo, hi = _DINNER_PROTEIN_SHARE
+    return daily_1p * lo, daily_1p * hi
 
 
 def _parse_placeholder(text: str) -> list:
@@ -420,9 +423,14 @@ def _render_fat_breakdown(fat: float, sat: float, mono: float, poly: float,
         return
 
     sat_limit = dri["kcal"] * _SATFAT_ENERGY_LIMIT / 9.0
-    flag = "🚨" if sat > sat_limit else ("⚠️" if sat > sat_limit * 0.8 else "")
+    # Same ceiling thresholds _bar uses (🚨 over, ⚠️ from 85%, ✅ below). This
+    # branch kept its own 0.8 cutoff and returned "" when safe, so staying under
+    # the limit — the good outcome — got no feedback at all.
+    flag = (" 🚨" if sat > sat_limit
+            else " ⚠️" if sat > sat_limit * 0.85
+            else " ✅")
     st.caption(
-        f"🔬 其中：饱和 **{sat:.1f} g**{flag} · 单不饱和 {mono:.1f} g · 多不饱和 {poly:.1f} g"
+        f"🔬 其中：饱和 ↓ **{sat:.1f} g**{flag} · 单不饱和 {mono:.1f} g · 多不饱和 {poly:.1f} g"
         f"　｜　饱和脂肪日上限约 {sat_limit:.0f} g"
     )
     if coverage < 0.95:
@@ -436,7 +444,7 @@ def _fat_breakdown(nutr: MealNutrition, pp: float, dri: dict) -> None:
 
 def _results(nutr: MealNutrition, breakdown: list) -> None:
     """Render complete nutrition results panel (all values per-person)."""
-    p_min, p_max = _protein_target()
+    p_min_pp, p_max_pp = _protein_target()   # already per-person
     pp = 2.0   # recipes sized for 2 — divide totals to get per-person
 
     kcal_pp   = nutr.kcal      / pp
@@ -453,9 +461,6 @@ def _results(nutr: MealNutrition, breakdown: list) -> None:
     vita_pp   = nutr.vita      / pp
     mag_pp    = nutr.magnesium / pp
     zinc_pp   = nutr.zinc      / pp
-
-    p_min_pp = p_min / pp
-    p_max_pp = p_max / pp
 
     # Top metrics (per-person)
     mc = st.columns(4)
@@ -482,7 +487,7 @@ def _results(nutr: MealNutrition, breakdown: list) -> None:
 
     # Macro bars
     st.subheader("Macros（每人 / 晚餐）")
-    st.caption("与每人每日 DRI 对比（晚餐理想约 35–40%）")
+    st.caption("与每人每日 DRI 对比（晚餐理想约 35–45%）")
     dri = _dri()
     # All four bars share one source of truth, otherwise the protein bar (body
     # weight based) and the carb/fat bars (energy-share based) disagree about
