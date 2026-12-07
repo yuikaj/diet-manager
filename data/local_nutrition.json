@@ -1983,6 +1983,27 @@
     "source": "usda",
     "note": "USDA FDC ID: 170000 (Soy sauce, made from soy and wheat (shoyu)). 复制酱油为加工调味品，此为普通酱油数据，具体成分可能有所不同。"
   },
+  "夏威夷紫薯": {
+    "en_name": "Purple sweet potato (Okinawan)",
+    "per_100g": {
+      "kcal": 86.0,
+      "protein": 1.5,
+      "fat": 0.2,
+      "carbs": 20.0,
+      "sodium": null,
+      "fiber": 3.3,
+      "vitc": null,
+      "iron": null,
+      "calcium": null,
+      "potassium": 337.0,
+      "vitd": null,
+      "vita": null,
+      "magnesium": null,
+      "zinc": null
+    },
+    "source": "web_estimate",
+    "note": "宏量参考 Bowtie / Cigna 的紫薯数据（与橙肉红薯接近，同属甘薯）。⚠️ 维A 刻意置 NULL：AI 初次返回 709 µg 是照抄橙肉红薯的值，而紫肉品种的色素是花青素、不含 β-胡萝卜素，维A 应远低于此；无可靠数据源故标未知，不猜 0 也不沿用 709。矿物质同样缺数据（13g 用量下影响 <1% DRI）。"
+  },
   "大米": {
     "en_name": "Rice, white, long-grain, regular, raw, unenriched",
     "per_100g": {
@@ -6838,6 +6859,30 @@
     },
     "source": "usda",
     "note": "Seeds, sesame seeds, whole, dried, USDA data."
+  },
+  "白芯红薯": {
+    "en_name": "Sweet potato, white-fleshed, raw",
+    "per_100g": {
+      "kcal": 86.0,
+      "protein": 1.6,
+      "fat": 0.1,
+      "carbs": 20.1,
+      "sodium": 55.0,
+      "fiber": 3.0,
+      "vitc": 2.4,
+      "iron": 0.6,
+      "calcium": 30.0,
+      "potassium": 337.0,
+      "vitd": 0.0,
+      "vita": null,
+      "magnesium": 25.0,
+      "zinc": 0.3,
+      "satfat": 0.018,
+      "monofat": 0.001,
+      "polyfat": 0.014
+    },
+    "source": "manual",
+    "note": "白心/黄白肉品种的红薯。宏量沿用橙肉红薯（同种作物，热量碳水纤维差异在噪音内）。⚠️ 维A 置 NULL：橙肉红薯的 709 µg/100g 全部来自 β-胡萝卜素，白心品种几乎不含（果肉不呈橙色即是证据）。无可靠数据源给出确切值，故标未知而非猜 0——真实值应远低于 709 但不为零。"
   },
   "白菜": {
     "en_name": "Chinese Cabbage (Napa Cabbage), raw",
@@ -12125,27 +12170,6 @@
     "source": "china_food_composition",
     "note": "中国食物成分表, 扇贝（干）（干贝，瑶柱）"
   },
-  "鲑鱼": {
-    "en_name": "Salmon, raw",
-    "per_100g": {
-      "kcal": 188.0,
-      "protein": 21.0,
-      "fat": 6.7,
-      "carbs": 0.0,
-      "sodium": null,
-      "fiber": 0.0,
-      "vitc": 2.9,
-      "iron": 0.35,
-      "calcium": 8.0,
-      "potassium": 363.7,
-      "vitd": 11.0,
-      "vita": 52.0,
-      "magnesium": null,
-      "zinc": null
-    },
-    "source": "usda",
-    "note": "USDA FDC, Fish, salmon, raw"
-  },
   "鲜奶油(打发用)": {
     "en_name": "Heavy whipping cream, fluid, raw",
     "per_100g": {
@@ -13137,5 +13161,26 @@
     },
     "source": "usda",
     "note": "USDA FDC SR Legacy 15160: Crustaceans, lobster, northern, raw."
+  },
+  "鲑鱼": {
+    "en_name": "Salmon, raw",
+    "per_100g": {
+      "kcal": 188.0,
+      "protein": 21.0,
+      "fat": 6.7,
+      "carbs": 0.0,
+      "sodium": null,
+      "fiber": 0.0,
+      "vitc": 2.9,
+      "iron": 0.35,
+      "calcium": 8.0,
+      "potassium": 363.7,
+      "vitd": 11.0,
+      "vita": 52.0,
+      "magnesium": null,
+      "zinc": null
+    },
+    "source": "usda",
+    "note": "USDA FDC, Fish, salmon, raw"
   }
 }

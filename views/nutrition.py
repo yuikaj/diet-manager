@@ -1265,7 +1265,20 @@ _BFST_INGS = [
     {"name": "钢切燕麦", "amount": 25,  "unit": "g", "intake_ratio": 1.0},
     {"name": "三色藜麦", "amount": 15,  "unit": "g", "intake_ratio": 1.0},
     {"name": "南瓜",     "amount": 40,  "unit": "g", "intake_ratio": 1.0},
-    {"name": "红薯",     "amount": 40,  "unit": "g", "intake_ratio": 1.0},
+    # The second tuber rotates day to day, so it is carried as a third of each
+    # rather than as whichever one got written down. This is deliberately wrong
+    # on any single day and right across the week — the opposite trade from the
+    # old fixed 红薯 40g, which was wrong every day.
+    #
+    # None of the three is an orange-fleshed sweet potato, and 维A is the whole
+    # reason that matters: the 709 µg/100g on 红薯 is β-carotene, which the
+    # white-fleshed variety eaten here does not have, the purple one colours with
+    # anthocyanin instead, and 山药 carries 7. Writing 红薯 40g credited ~280 µg
+    # of 维A a day that was never eaten. What remains comes from 南瓜, 鸡蛋 and —
+    # mostly, by sheer volume — the fortified milk.
+    {"name": "白芯红薯",   "amount": 13, "unit": "g", "intake_ratio": 1.0},
+    {"name": "夏威夷紫薯", "amount": 13, "unit": "g", "intake_ratio": 1.0},
+    {"name": "山药",       "amount": 13, "unit": "g", "intake_ratio": 1.0},
     {"name": "奇亚籽",   "amount": 7.5, "unit": "g", "intake_ratio": 1.0},
     {"name": "火麻仁",   "amount": 7.5, "unit": "g", "intake_ratio": 1.0},
     {"name": "燕麦麸皮", "amount": 10,  "unit": "g", "intake_ratio": 1.0},
@@ -1274,7 +1287,8 @@ _BFST_INGS = [
     {"name": "黑咖啡",   "amount": 240, "unit": "g", "intake_ratio": 1.0},
 ]
 _BFST_DETAIL = [
-    "杂粮粥：干杂豆 35g · 钢切燕麦 25g · 三色藜麦 15g · 南瓜 40g · 红薯 40g · 奇亚籽 7.5g · 火麻仁 7.5g · 燕麦麸皮 10g",
+    "杂粮粥：干杂豆 35g · 钢切燕麦 25g · 三色藜麦 15g · 南瓜 40g · 块茎 40g（白芯红薯/紫薯/山药轮换，按各 13g 计）"
+    " · 奇亚籽 7.5g · 火麻仁 7.5g · 燕麦麸皮 10g",
     "水煮鸡蛋（大）1 个 ~60g",
     "欧蕾：黑咖啡 240ml + 2% 超滤牛奶 150ml",
 ]
