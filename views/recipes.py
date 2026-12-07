@@ -80,6 +80,25 @@ def _goto_detail(rid: str) -> None:
     st.session_state["rid"] = rid
 
 
+def _try_index(recipe: dict, ings: list) -> None:
+    """Index into ChromaDB, but never let it sink an already-saved recipe.
+
+    The DB write happens first; a semantic-index failure used to abort the rest
+    of the save handler (navigation + rerun), so the user saw a traceback and no
+    confirmation — looking exactly like the save had failed. The message is
+    stashed for the next render because `st.rerun()` discards this one.
+    """
+    if not _SEMANTIC_OK:
+        return
+    try:
+        index_recipe(recipe, ings)
+    except Exception as e:
+        st.session_state["sem_index_warn"] = (
+            f"菜谱已保存，但语义索引没更新（{type(e).__name__}: {e}）。"
+            "语义搜索里这道菜可能还是旧内容，可在「🔍 语义搜索」里点重建索引。"
+        )
+
+
 def _goto_ai_onboard() -> None:
     _clear_form_state()
     for k in ("ai_ob_raw", "ai_ob_recipe", "ai_ob_ings", "ai_ob_rid"):
@@ -432,11 +451,7 @@ def _view_ai_onboard() -> None:
             rid = create_recipe(recipe, ings)
             invalidate_recipes_cache()
             st.session_state["ai_ob_rid"] = rid
-            if _SEMANTIC_OK:
-                try:
-                    index_recipe(get_recipe(rid), get_ingredients(rid))
-                except Exception:
-                    pass
+            _try_index(get_recipe(rid), get_ingredients(rid))
             st.rerun()
         if bc1.button("← 重新输入", use_container_width=True):
             for k in ("ai_ob_recipe", "ai_ob_ings", "ai_ob_raw"):
@@ -939,16 +954,14 @@ def _view_form() -> None:
         if mode == "edit" and rid:
             update_recipe(rid, recipe_data, ingredient_list)
             invalidate_recipes_cache()
-            if _SEMANTIC_OK:
-                recipe_data["id"] = rid
-                index_recipe(recipe_data, ingredient_list)
+            recipe_data["id"] = rid
+            _try_index(recipe_data, ingredient_list)
             _goto_detail(rid)
         else:
             new_id = create_recipe(recipe_data, ingredient_list)
             invalidate_recipes_cache()
-            if _SEMANTIC_OK:
-                recipe_data["id"] = new_id
-                index_recipe(recipe_data, ingredient_list)
+            recipe_data["id"] = new_id
+            _try_index(recipe_data, ingredient_list)
             _goto_detail(new_id)
         st.rerun()
 
@@ -958,6 +971,10 @@ def _view_form() -> None:
 def show() -> None:
     if "rv" not in st.session_state:
         st.session_state["rv"] = "list"
+
+    warn = st.session_state.pop("sem_index_warn", None)
+    if warn:
+        st.warning(warn)
 
     view = st.session_state["rv"]
     if view == "list":

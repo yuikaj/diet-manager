@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import os
+import threading
 from typing import Optional
 
 _MODEL_NAME = "paraphrase-multilingual-MiniLM-L12-v2"
@@ -14,12 +15,64 @@ _embedder = None
 _client   = None
 _col      = None
 
+# Model construction must be serialized — see _restore_register_parameter().
+_embedder_lock = threading.Lock()
+
+
+def _restore_register_parameter() -> None:
+    """Undo a leaked `nn.Module.register_parameter` monkeypatch.
+
+    `transformers.from_pretrained` builds the model on the meta device inside
+    `init_on_device()`, which patches `nn.Module.register_parameter` **globally**
+    (not per-thread) and restores it in a `finally`. Two overlapping loads
+    interleave as A-patch → B-patch (saving A's patch as "original") → A-restore
+    → B-restore, which leaves the meta-device patch installed permanently. Every
+    model built afterwards then has parameters stuck on meta, and the first
+    `.to(device)` dies with `NotImplementedError: Cannot copy out of meta tensor`.
+
+    Streamlit runs each session/rerun in its own thread, so two clicks within the
+    model's multi-second load window are enough to poison a long-lived server for
+    good. The lock below prevents that; this walks the closure chain to recover a
+    process that is already poisoned (otherwise only a restart fixes it).
+    """
+    import torch.nn as nn
+
+    fn = nn.Module.register_parameter
+    for _ in range(10):                       # bounded: patches nest at most a few deep
+        if getattr(fn, "__qualname__", "") == "Module.register_parameter":
+            nn.Module.register_parameter = fn
+            return
+        inner = None
+        for cell in getattr(fn, "__closure__", None) or ():
+            try:
+                val = cell.cell_contents
+            except ValueError:                # empty cell
+                continue
+            if callable(val) and getattr(val, "__name__", "") == "register_parameter":
+                inner = val
+                break
+        if inner is None:
+            return                            # unrecognized shape — leave it alone
+        fn = inner
+
 
 def _get_embedder():
     global _embedder
-    if _embedder is None:
-        from sentence_transformers import SentenceTransformer
-        _embedder = SentenceTransformer(_MODEL_NAME)
+    if _embedder is not None:
+        return _embedder
+    with _embedder_lock:
+        if _embedder is None:
+            from sentence_transformers import SentenceTransformer
+            _restore_register_parameter()
+            import torch.nn as nn
+            saved = nn.Module.register_parameter
+            try:
+                # device="cpu" 是刻意的：sentence-transformers 默认挑 mps，而这个
+                # 模型很小、每次保存只编码一句话，GPU 的单次调用开销压过了收益。
+                # 实测 mps 构造 9.30s / 单条 encode 0.900s，cpu 3.94s / 0.013s。
+                _embedder = SentenceTransformer(_MODEL_NAME, device="cpu")
+            finally:
+                nn.Module.register_parameter = saved
     return _embedder
 
 
