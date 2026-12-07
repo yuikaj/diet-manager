@@ -1,0 +1,19 @@
+{
+  "distinct_ingredients_used": 621,
+  "resolved": 613,
+  "coverage_pct": 98.7,
+  "attribution": {
+    "seeded_direct": 24,
+    "tier2_local_json": 556,
+    "tier3_usda_api": 33,
+    "unresolved": 8
+  },
+  "api_share_of_lookup_resolved_pct": 5.6,
+  "cache_rows_total": 694,
+  "source_column_mismatch": {
+    "labelled_source_usda": 317,
+    "actually_resolved_by_tier2": 294,
+    "rows_with_real_fdc_id": 47
+  },
+  "caveat": "first-resolution attribution, not a runtime hit rate"
+}

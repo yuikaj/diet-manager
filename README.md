@@ -11,6 +11,25 @@ A full end-to-end AI application built solo:
 - **Layered data with graceful fallback** — a 4-tier nutrition lookup (SQLite cache → curated JSON → USDA API → custom) keeps results fast and correct, with the live API as last resort.
 - **Clean separation** — `db/` (CRUD) · `utils/` (lookup, recommender, semantic search, advisor, PDF) · `views/` (Streamlit UI), with an idempotent, migration-chained schema initializer.
 
+## Measured: the offline layer does the work, not the API
+
+Across the **621 distinct ingredients** the recipe library actually uses, **98.7% resolve** to nutrition data — and the hand-curated offline file accounts for **90% of them, against 5% for the USDA API**. Counting only the ingredients that went through the tiered lookup at all (589, excluding script-seeded and unresolved rows), the split is 94.7% offline to 5.3% API: **roughly 1 in 19 ever reaches the network.**
+
+| First resolved by | n | share |
+|---|---:|---:|
+| tier 2 — `local_nutrition.json` (offline, curated) | 558 | 89.9% |
+| tier 3 — USDA FoodData Central API (network) | 31 | 5.0% |
+| seeded directly by script/UI (bypasses the tiered path) | 24 | 3.9% |
+| never resolved | 8 | 1.3% |
+
+The layering earns its keep in the opposite direction from the one it was designed for: the API was meant to be the workhorse with a small local override file patching its mistakes, but the corrections needed to fix USDA's wrong top hits (番茄 matching "Tomato powder" at 302 kcal against the real 18) grew into the layer that answers almost everything.
+
+**The obvious query for this is wrong.** `nutrition_cache.source` looks like a tier breakdown and is not one — it records where a *number* came from, not which tier produced it. Tier 2 passes the curated file's own provenance straight through, so **321 rows are stamped `source='usda'` while 296 of them were resolved offline and never hit the API**; only 44 rows carry a real USDA `fdcId`. Attribution here is taken from `usda_food_id`, which each tier stamps distinctly on write.
+
+**What this is not:** first-resolution attribution, not a runtime hit rate. Tiers 2 and 3 both write through to the cache on success, so once warm, every lookup is a tier-1 hit by construction — instrumenting the live path would report ~100% tier 1 and measure only how warm the cache is. The question worth answering is the cold one: when a new ingredient appears, who resolves it?
+
+Reproduce with `python3.9 scripts/tier_attribution.py` (read-only, no dependencies).
+
 ## Features
 
 | Module | What it does |
@@ -60,6 +79,7 @@ USDA_API_KEY=...      # USDA FoodData Central key (free at fdc.nal.usda.gov)
 | `scripts/seed_nutrition_ai.py` | Batch-fill nutrition data via Gemini + USDA grounding |
 | `scripts/gen_recipe_descriptions.py` | Generate English names and taglines for recipes (for PDF menu) |
 | `scripts/build_recipe_embeddings.py` | One-time index all recipes into ChromaDB |
+| `scripts/tier_attribution.py` | Report which lookup tier resolved each ingredient (read-only; see [Measured](#measured-the-offline-layer-does-the-work-not-the-api)) |
 
 ### gen_recipe_descriptions.py
 
