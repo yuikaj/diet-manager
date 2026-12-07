@@ -69,7 +69,12 @@ def _current_extras() -> tuple:
 
 
 def publish_today_menu(recipe_ids: list, ph: list) -> None:
-    """Public write API — called from views.plan's「📢 发布今日菜单」button."""
+    """Public write API — called from views.plan's「📢 发布菜单并扣减库存」button.
+
+    Publishing is the first half of that one click; the deduction review follows
+    it. Telling the family what is for dinner and cooking it were never separate
+    decisions, so they no longer have separate buttons.
+    """
     try:
         staple_ings, addon_ings = _current_extras()
     except Exception:
@@ -182,7 +187,7 @@ def show() -> None:
     if not menu or (not menu.get("recipe_ids") and not menu.get("ph")):
         if _HERO_IMG.exists():
             st.image(str(_HERO_IMG), width='content')
-        st.info("🐾 喵～今天还没有发布菜单呢。去「📅 今日规划」选好菜后，点一下「📢 发布今日菜单」，这里就会立刻端上桌～")
+        st.info("🐾 喵～今天还没有发布菜单呢。去「📅 今日规划」选好菜后，点一下「📢 发布菜单并扣减库存」，这里就会立刻端上桌～")
         return
 
     st.caption(f"{datetime.now().strftime('%Y年%m月%d日 %A')}　·　{menu.get('published_at', '')} 发布")

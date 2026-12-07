@@ -451,16 +451,11 @@ def _section_menu(recipes_by_id: dict) -> None:
     rids = st.session_state[_RIDS]
     ph   = st.session_state[_PH]
 
-    h_col, btn_col, pub_col = st.columns([4, 2, 2])
+    h_col, btn_col = st.columns([6, 2])
     h_col.subheader("📋 今日菜单")
     if rids:
         if btn_col.button("🖨️ 打印今日菜单", use_container_width=True):
             _print_pdf(recipes_by_id)
-        if pub_col.button("📢 发布今日菜单", use_container_width=True,
-                          help="发布后，家人打开「🍽️ 今夜のおすすめ」就能看到今天选好的菜和营养摘要"):
-            from views.tonight import publish_today_menu
-            publish_today_menu(rids, ph)
-            st.toast("🐾 已发布，家人现在可以在「🍽️ 今夜のおすすめ」看到今日菜单")
 
     if rids:
         _print_control_center()
@@ -558,7 +553,8 @@ def _section_confirm(recipes_by_id: dict) -> None:
     if not pending and not ph_pending:
         done_here = [r for r in rids if r in deducted]
         if rids:
-            st.success(f"🐾 喵！这 {len(done_here)} 道菜的库存都扣好了。菜单还留在上面，可以继续打印或发布～")
+            st.success(f"🐾 喵！这 {len(done_here)} 道菜的库存都扣好了，菜单也已经发布给家人。"
+                       "菜单还留在上面，可以继续打印～")
         elif ph:
             st.success("🐾 临时占位菜已记入今日营养。")
         else:
@@ -570,12 +566,29 @@ def _section_confirm(recipes_by_id: dict) -> None:
         return
 
     if not st.session_state[_CONFIRM]:
+        # Publishing and deducting used to be two separate buttons in two places.
+        # They were never actually independent decisions: telling the family what
+        # is for dinner means dinner is getting cooked. Publishing happens on this
+        # click so the family sees the menu immediately; the deduction still gets
+        # its 份数 review step, and 「← 取消」 there backs out of the deduction only —
+        # the menu has already gone out and stays out.
         if pending:
-            label = ("✅ 确认菜单并扣减库存" if not deducted
-                     else f"✅ 新增了 {len(pending)} 道菜，确认并扣减")
+            label = ("📢 发布菜单并扣减库存" if not deducted
+                     else f"📢 重新发布 · 确认新增的 {len(pending)} 道菜")
         else:
-            label = "✅ 确认并记入今日营养"   # placeholder-only: nothing to deduct
-        if st.button(label, type="primary", use_container_width=True):
+            label = "📢 发布并记入今日营养"   # placeholder-only: nothing to deduct
+        if st.button(label, type="primary", use_container_width=True,
+                     help="家人打开「🍽️ 今夜のおすすめ」就能看到今天的菜和营养摘要"):
+            published = True
+            try:
+                from views.tonight import publish_today_menu
+                publish_today_menu(rids, ph)
+            except Exception as e:
+                published = False
+                st.session_state[_CONFIRM_MSG] = (
+                    "warning", f"⚠️ 菜单发布失败：{e}　扣减流程照常继续。")
+            if published:
+                st.toast("🐾 已发布，家人现在可以在「🍽️ 今夜のおすすめ」看到今日菜单")
             st.session_state[_CONFIRM] = True
             st.rerun()
         if deducted:
@@ -627,7 +640,8 @@ def _section_confirm(recipes_by_id: dict) -> None:
     if unmatched:
         st.caption(f"ℹ️ 提示：以下主料在库存中无条目：**{'、'.join(unmatched)}**")
 
-    st.caption("📌 确认后会自动：① 扣减库存份数  ② 标记菜谱已做（48h 防厌倦生效）  ③ 保存今日营养记录到 📊 历史")
+    st.caption("📢 菜单已发布，家人可以看到了。"
+               "确认后还会自动：① 扣减库存份数  ② 标记菜谱已做（48h 防厌倦生效）  ③ 保存今日营养记录到 📊 历史")
 
     bc1, bc2 = st.columns(2)
     if bc1.button("✅ 确认并结束", type="primary", use_container_width=True):
@@ -695,7 +709,8 @@ def _section_confirm(recipes_by_id: dict) -> None:
         st.balloons()
         st.rerun()
 
-    if bc2.button("← 取消", use_container_width=True):
+    if bc2.button("← 取消扣减", use_container_width=True,
+                  help="只取消库存扣减，菜单已经发布出去了，家人那边不受影响"):
         st.session_state[_CONFIRM] = False
         st.rerun()
 

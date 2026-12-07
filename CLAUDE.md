@@ -250,7 +250,8 @@ PRD 描述的是三级降级；实际实现了 **3 层查询 + 1 层兜底**（S
 
 ### 20. 🍽️「今夜のおすすめ」页面（新增，`views/tonight.py`）
 家人（不需要单独账号，走 Cloudflare Access 邮箱验证码即可访问）打开链接后的只读视图，展示当日晚餐菜单 + 每人营养摘要，替代"每天口头/微信告知晚上吃什么"。
-- 数据来源：`views/plan.py`「📢 发布今日菜单」按钮**手动**写入 `user_settings.today_menu`（JSON blob，含日期戳）——刻意不做实时同步，避免家人看到你还在纠结、反复横跳的选菜过程
+- 数据来源：`views/plan.py` 的确认按钮**手动**写入 `user_settings.today_menu`（JSON blob，含日期戳）——刻意不做实时同步，避免家人看到你还在纠结、反复横跳的选菜过程。
+  **2026-08-10 起发布与扣减合并**：原来顶部有个独立的「📢 发布今日菜单」按钮，与下方的「✅ 确认菜单并扣减库存」各点各的。两者从来不是独立决策——告诉家人今晚吃什么，就意味着这顿要做。现在合并为一个「📢 发布菜单并扣减库存」，点击时**立即发布**（家人马上看得到），随后照旧展开份数微调；那里的「← 取消扣减」只回退扣减，菜单已经发出去了不会撤。
 - `get_today_menu()` 按日期戳判断是否当天有效，跨天自动失效显示"还没有发布菜单"
 - **营养口径必须和 `nutrition.py` 一致**：晚餐 = (菜肴 + 占位菜 + 临时加菜) ÷ 2 + 主食（主食本身就是按每人份记的，不除以 2）。初版只算了菜肴，漏掉主食和加菜，实测比真实值**低 27%**。现在 `publish_today_menu()` 在发布时把 `staple_ings` / `addon_ings` 从 `fd_*` 控件快照进 blob（而不是渲染时读 session state），这样家人看到的数字既完整、也不会因为你事后改了备餐控制台而漂移
 - 读取端对老格式 blob（没有这两个 key）做了兜底，不会崩
@@ -1030,7 +1031,7 @@ python3.9 -m unittest discover -s tests
 | `views/inventory.py` | 库存 UI，5分类标签页，购物模式，份数（直接键入）/常备布尔混合双模式 |
 | `db/inventory.py` | 库存 CRUD，含 `portion_weight_g`、`is_frozen`、`is_perishable` 字段 |
 | `views/recipes.py` | 菜谱库 UI，含 AI 入库（`_view_ai_onboard`）、语义搜索、CRUD 表单 |
-| `views/plan.py` | 今日规划 UI，含「仅显示可做的菜」库存过滤 toggle（默认开启）、确认扣减后菜单保留 + 「📢 发布今日菜单」 |
+| `views/plan.py` | 今日规划 UI，含「仅显示可做的菜」库存过滤 toggle（默认开启）、确认扣减后菜单保留 + 发布与扣减合并为一个按钮（见第 20 条） |
 | `views/tonight.py` | 「🍽️ 今夜のおすすめ」只读家人视图（默认首页），读取 `views/plan.py` 手动发布的 `today_menu` |
 | `views/wishlist.py` | 食愿之书 UI，暂存区+浏览列表选菜（非 multiselect），支持未入库的自定义心愿 |
 | `views/nutrition.py` | 全日营养 UI，含早午餐 skip/自定义、主食选项、7日 DRI 热力图 |
