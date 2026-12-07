@@ -1,6 +1,7 @@
 import json
 import os
 import re
+import time
 
 import streamlit as st
 from utils.cache import (
@@ -53,18 +54,62 @@ def _portion_bar(qty: float) -> str:
     return "●" * filled + "○" * empty + overflow
 
 
+# Status groups, in display order. The key is what gets pinned (below).
+_GROUPS = [
+    ("perish",  "🔴", "易坏优先消耗"),
+    ("stocked", "🟠", f"囤货较多（≥{HIGH_STOCK_PORTIONS:g} 份）"),
+    ("normal",  "🟢", "正常库存"),
+    ("empty",   "🔘", "已用完"),
+]
+_GROUP_EMOJI = {k: e for k, e, _ in _GROUPS}
+
+
+def _status_key(item: dict) -> str:
+    qty = item.get("quantity") or 0
+    if qty <= 0:                     return "empty"
+    if item.get("is_perishable"):    return "perish"
+    if qty >= HIGH_STOCK_PORTIONS:   return "stocked"
+    return "normal"
+
+
+# A row you are editing stays in the group you found it in. Regrouping on every
+# click meant a freshly added item (0 份, bottom of 已用完) jumped up into 正常库存
+# on the first ＋, so adding 3 took one click plus two hunts for where the row
+# went. Pins live in session_state as {item_id: (group_key, last_touch)} and
+# lapse once you've left the row alone for a while: the next interaction then
+# lets it settle where its count says it belongs.
+_PIN_KEY = "inv_group_pin"
+_PIN_TTL_S = 30.0
+
+
+def _pins() -> dict:
+    return st.session_state.setdefault(_PIN_KEY, {})
+
+
+def _expire_pins(now: float = None) -> None:
+    now = time.time() if now is None else now
+    pins = _pins()
+    for iid in [i for i, (_, ts) in pins.items() if now - ts > _PIN_TTL_S]:
+        del pins[iid]
+
+
+def _pin_row(item_id: int, group_key: str, now: float = None) -> None:
+    """Keep this row in `group_key` (the group it is displayed in right now)."""
+    now = time.time() if now is None else now
+    pins = _pins()
+    key = pins[item_id][0] if item_id in pins else group_key
+    pins[item_id] = (key, now)
+
+
 def _group_by_status(items: list) -> list:
-    """Split items into status-based groups. Returns ordered list of (emoji, label, items)."""
-    empty   = [i for i in items if (i.get("quantity") or 0) <= 0]
-    perish  = [i for i in items if i.get("is_perishable") and (i.get("quantity") or 0) > 0]
-    stocked = [i for i in items if not i.get("is_perishable") and (i.get("quantity") or 0) >= HIGH_STOCK_PORTIONS]
-    normal  = [i for i in items if not i.get("is_perishable") and 0 < (i.get("quantity") or 0) < HIGH_STOCK_PORTIONS]
-    out: list = []
-    if perish:  out.append(("🔴", "易坏优先消耗",        perish))
-    if stocked: out.append(("🟠", f"囤货较多（≥{HIGH_STOCK_PORTIONS:g} 份）",   stocked))
-    if normal:  out.append(("🟢", "正常库存",            normal))
-    if empty:   out.append(("🔘", "已用完",              empty))
-    return out
+    """Split items into status-based groups.
+    Returns ordered list of (group_key, emoji, label, items)."""
+    pins = _pins()
+    buckets: dict = {k: [] for k, _, _ in _GROUPS}
+    for item in items:
+        key = pins[item["id"]][0] if item["id"] in pins else _status_key(item)
+        buckets[key].append(item)
+    return [(k, e, label, buckets[k]) for k, e, label in _GROUPS if buckets[k]]
 
 
 # ─── Boolean item renderer ────────────────────────────────────
@@ -88,7 +133,8 @@ def _render_bool_items(items: list) -> None:
 
 # ─── Portion (Unit) item renderer ───────────────────────────
 
-def _render_portion_item(item: dict, shopping_mode: bool, step_qty: int = 1) -> None:
+def _render_portion_item(item: dict, shopping_mode: bool, step_qty: int = 1,
+                         group_key: str = "") -> None:
     qty = float(item.get("quantity") or 0)
     badge = "🔴 " if item.get("is_perishable") else ""
     name = f"{badge}{item['name']}"
@@ -115,9 +161,13 @@ def _render_portion_item(item: dict, shopping_mode: bool, step_qty: int = 1) -> 
         portion_g = float(item.get("portion_weight_g") or 0)
         grams = int(qty * portion_g)
         bar   = _portion_bar(qty)
-        # No leading dot — the group header already conveys status
+        # No leading dot — the group header already conveys status. Except for a
+        # pinned row that has outgrown its group: show where it will settle.
+        actual = _status_key(item)
+        moved = (f"　:gray[→ {_GROUP_EMOJI[actual]}]"
+                 if group_key and actual != group_key else "")
         c1.markdown(
-            f"{name}　`{bar}`　**{qty:.0f} 份**　_≈ {grams} g_"
+            f"{name}　`{bar}`　**{qty:.0f} 份**　_≈ {grams} g_{moved}"
         )
 
         # The DB value is part of the widget key on purpose. Streamlit drops
@@ -136,6 +186,8 @@ def _render_portion_item(item: dict, shopping_mode: bool, step_qty: int = 1) -> 
             label_visibility="collapsed",
         )
         if new_qty != qty:
+            if group_key:
+                _pin_row(item["id"], group_key)
             set_quantity(item["id"], new_qty)
             st.rerun()
 
@@ -358,11 +410,11 @@ def _render_portion_groups(items: list, shopping_mode: bool) -> None:
             _render_portion_item(item, shopping_mode)
         return
     _qty_headers(shopping_mode)
-    for emoji, label, group in _group_by_status(items):
+    for key, emoji, label, group in _group_by_status(items):
         st.markdown(f"**{emoji} {label}**  <span style='color:gray; font-size:0.85em'>· {len(group)} 项</span>",
                     unsafe_allow_html=True)
         for item in group:
-            _render_portion_item(item, shopping_mode)
+            _render_portion_item(item, shopping_mode, group_key=key)
 
 
 def _tab_leafy(leafy_qty: list, leafy_bool: list, shopping_mode: bool) -> None:
@@ -613,6 +665,7 @@ def _ai_inventory_expander() -> None:
 
 def show() -> None:
     st.title("📦 库存管理")
+    _expire_pins()
     data = get_all_inventory()
     raw_leafy = data.get("leafy_veg", [])
     # Groups handle priority; only alpha-sort within so each group is readable
