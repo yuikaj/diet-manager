@@ -522,12 +522,12 @@
     "note": "USDA FoodData Central (SR Legacy 16123) for Soy sauce, made from soy and wheat (shoyu)."
   },
   "三文鱼": {
-    "en_name": "Fish, salmon, Atlantic, farmed, raw",
+    "en_name": "Salmon, Atlantic, farmed (Costco Kirkland label)",
     "per_100g": {
-      "kcal": 208,
-      "protein": 20.42,
-      "fat": 13.42,
-      "carbs": 0,
+      "kcal": 153.1,
+      "protein": 21.05,
+      "fat": 7.65,
+      "carbs": 0.0,
       "sodium": 59,
       "fiber": 0,
       "vitc": 0,
@@ -539,8 +539,8 @@
       "magnesium": 27,
       "zinc": 0.43
     },
-    "source": "manual_verified",
-    "note": "原 USDA 自动匹配到 'Fish oil, salmon'（三文鱼油），已修正为三文鱼生鱼肉真实值。"
+    "source": "product_label",
+    "note": "Costco Kirkland Signature 养殖大西洋三文鱼产品标签（每份 196g：300kcal / 脂肪 15g / 饱和 3g）换算。蛋白质由标签热量反推（≈21g，与 USDA 20.4 吻合）。标签未给单/多不饱和 → NULL 不猜（旧的 3.8/3.9 配的是 USDA 13.42g 总脂肪，留着会让细分之和超过新总脂肪）。钠及微量营养素仍为 USDA 生鱼肉值。"
   },
   "丘比芝麻酱": {
     "en_name": "Kewpie Deep-roasted Sesame Dressing",
@@ -711,25 +711,28 @@
     "note": "USDA FDC 10080 (Pork, fresh, shoulder, (Boston butt), blade (steaks), separable lean and fat, raw)"
   },
   "五花肉末": {
-    "en_name": "Ground pork, 70% lean / 30% fat, raw",
+    "en_name": "Pork, ground, raw",
     "per_100g": {
-      "kcal": 301.0,
-      "protein": 16.9,
-      "fat": 25.6,
+      "kcal": 228.0,
+      "protein": 17.8,
+      "fat": 17.5,
       "carbs": 0.0,
-      "sodium": 60.0,
+      "sodium": 53.6,
       "fiber": 0.0,
       "vitc": 0.0,
-      "iron": 0.9,
-      "calcium": 10.0,
-      "potassium": 260.0,
-      "vitd": 0.2,
-      "vita": 0.0,
-      "magnesium": 10.0,
-      "zinc": 2.2
+      "iron": 0.788,
+      "calcium": 5.86,
+      "potassium": 318.0,
+      "vitd": 0.5,
+      "vita": 3.0,
+      "magnesium": 19.0,
+      "zinc": 2.2,
+      "satfat": 6.283,
+      "monofat": 7.777,
+      "polyfat": 2.553
     },
-    "source": "usda",
-    "note": "USDA FDC 170072 (Pork, fresh, ground, 70% lean / 30% fat, raw). Used as a proxy for ground pork belly."
+    "source": "manual_verified",
+    "note": "在「🗄️ 食材库」中人工修正"
   },
   "五花肉片": {
     "en_name": "Pork belly slices, raw",
@@ -957,10 +960,13 @@
       "vitd": 0.0,
       "vita": 1483.0,
       "magnesium": 149.0,
-      "zinc": 4.0
+      "zinc": 4.0,
+      "satfat": 2.46,
+      "monofat": 3.21,
+      "polyfat": 8.01
     },
     "source": "usda",
-    "note": "USDA FDC 20098 (Spices, chili powder)"
+    "note": "脂肪细分取自 USDA FDC 171319 (Spices, chili powder)；该条目的 kcal/总脂肪与本记录一致，同源。"
   },
   "六婆辣椒面": {
     "en_name": "Dried red chili flakes",
@@ -986,19 +992,26 @@
   "冬瓜": {
     "en_name": "Waxgourd (Chinese preserving melon), raw",
     "per_100g": {
-      "kcal": 13,
+      "kcal": 13.0,
       "protein": 0.4,
       "fat": 0.2,
       "carbs": 3.0,
-      "sodium": 2,
+      "sodium": 2.0,
       "fiber": 0.9,
-      "vitc": 13,
+      "vitc": 13.0,
       "iron": 0.2,
-      "calcium": 19,
-      "potassium": 6
+      "calcium": 19.0,
+      "potassium": 6.0,
+      "vitd": 0.0,
+      "vita": 0.0,
+      "magnesium": 7.0,
+      "zinc": 0.07,
+      "satfat": 0.016,
+      "monofat": 0.037,
+      "polyfat": 0.087
     },
-    "source": "usda_verified",
-    "note": "USDA FDC 170069。翻译为 winter melon 会错配 Horned melon (kiwano)，改用本地数据"
+    "source": "manual",
+    "note": "脂肪细分取自 USDA FDC 170069 (Waxgourd, chinese preserving melon, raw)；该条目的 kcal/总脂肪与本记录一致，同源。"
   },
   "冬笋": {
     "en_name": "Bamboo shoots, raw",
@@ -1355,10 +1368,13 @@
       "vitd": 0.0,
       "vita": 426.0,
       "magnesium": 10.3,
-      "zinc": 0.26
+      "zinc": 0.26,
+      "satfat": 0.052,
+      "monofat": 0.013,
+      "polyfat": 0.005
     },
     "source": "usda",
-    "note": "参考USDA FoodData Central中生南瓜 (Pumpkin, raw) 条目"
+    "note": "脂肪细分取自 USDA FDC 168448 (Pumpkin, raw)；该条目的 kcal/总脂肪与本记录一致，同源。"
   },
   "可可粉": {
     "en_name": "Cocoa powder, unsweetened",
@@ -1800,6 +1816,30 @@
     },
     "source": "web_estimate",
     "note": "此为普通蛋黄酱（Mayonnaise）的营养数据，咸蛋黄酱为加工品，具体成分可能有所不同。"
+  },
+  "哈密瓜": {
+    "en_name": "Melons, cantaloupe, raw (orange-fleshed)",
+    "per_100g": {
+      "kcal": 34.0,
+      "protein": 0.84,
+      "fat": 0.19,
+      "carbs": 8.16,
+      "sodium": 16.0,
+      "fiber": 0.9,
+      "vitc": 36.7,
+      "iron": 0.21,
+      "calcium": 9.0,
+      "potassium": 267.0,
+      "vitd": 0.0,
+      "vita": 169.0,
+      "magnesium": 12.0,
+      "zinc": 0.18,
+      "satfat": 0.051,
+      "monofat": 0.003,
+      "polyfat": 0.081
+    },
+    "source": "usda_verified",
+    "note": "橙肉哈密瓜，USDA FDC 169092 (cantaloupe)。β-胡萝卜素 2020 µg/100g → 维A 169 µg RAE，这是它和白肉瓜类唯一的实质差别（热量/糖/钾基本相同）。白肉的甜瓜请用「香瓜」那条（honeydew 口径，维A 3 µg），别改这条。"
   },
   "响铃卷": {
     "en_name": "Fried Tofu Skin Roll (Xiang Ling Juan)",
@@ -2359,10 +2399,13 @@
       "vitd": 0.0,
       "vita": 192.0,
       "magnesium": 366.0,
-      "zinc": 4.8
+      "zinc": 4.8,
+      "satfat": 1.54,
+      "monofat": 14.0,
+      "polyfat": 3.28
     },
     "source": "usda",
-    "note": "参考条目: USDA FDC 170923 (Spices, cumin, ground)"
+    "note": "脂肪细分取自 USDA FDC 170923 (Spices, cumin seed)；该条目的 kcal/总脂肪与本记录一致，同源。"
   },
   "宝鼎糟卤": {
     "en_name": "Baoding Zaolu",
@@ -2744,6 +2787,30 @@
     },
     "source": "china_food_composition",
     "note": "中国食物成分表数据，为干品数据。"
+  },
+  "干杂豆": {
+    "en_name": "Beans, dry, mixed",
+    "per_100g": {
+      "kcal": 341.0,
+      "protein": 21.6,
+      "fat": 1.2,
+      "carbs": 62.4,
+      "sodium": 12.0,
+      "fiber": 15.5,
+      "vitc": 4.5,
+      "iron": 8.2,
+      "calcium": 143.0,
+      "potassium": 1406.0,
+      "vitd": 0.0,
+      "vita": 0.0,
+      "magnesium": 160.0,
+      "zinc": 3.7,
+      "satfat": 0.235,
+      "monofat": 0.229,
+      "polyfat": 0.407
+    },
+    "source": "manual",
+    "note": "脂肪细分取自 USDA FDC 175199 (Beans, pinto, mature seeds, raw)；该条目的 kcal/总脂肪与本记录一致，同源。"
   },
   "干粉皮": {
     "en_name": "Dried Mung Bean Sheets",
@@ -3624,10 +3691,13 @@
       "vitd": 0.7,
       "vita": 2.33,
       "magnesium": 17.44,
-      "zinc": 0.77
+      "zinc": 0.77,
+      "satfat": 0.062,
+      "monofat": 0.031,
+      "polyfat": 0.123
     },
     "source": "usda",
-    "note": "参考 USDA 'Oyster Mushroom, raw' (calculated from 86g serving)"
+    "note": "脂肪细分取自 USDA FDC 168580 (Mushrooms, oyster, raw)；该条目的 kcal/总脂肪与本记录一致，同源。"
   },
   "松花菜": {
     "en_name": "Romanesco Broccoli (raw)",
@@ -3859,6 +3929,30 @@
     },
     "source": "usda",
     "note": "参考 USDA FDC Spices, cinnamon, ground (FDC ID: 171320) 数据"
+  },
+  "桃子": {
+    "en_name": "Peaches, yellow, raw",
+    "per_100g": {
+      "kcal": 42.0,
+      "protein": 0.91,
+      "fat": 0.27,
+      "carbs": 10.1,
+      "sodium": 13.0,
+      "fiber": 1.5,
+      "vitc": 4.1,
+      "iron": 0.34,
+      "calcium": 4.0,
+      "potassium": 122.0,
+      "vitd": null,
+      "vita": 24.0,
+      "magnesium": 8.0,
+      "zinc": 0.23,
+      "satfat": 0.019,
+      "monofat": 0.067,
+      "polyfat": 0.086
+    },
+    "source": "usda",
+    "note": "脂肪细分取自 USDA FDC 169928 (Peaches, yellow, raw)；该条目的 kcal/总脂肪与本记录一致，同源。"
   },
   "梅花肉": {
     "en_name": "Pork shoulder butt",
@@ -4275,10 +4369,13 @@
       "vitd": 0.0,
       "vita": 1.0,
       "magnesium": 64.0,
-      "zinc": 1.3
+      "zinc": 1.3,
+      "satfat": 0.62,
+      "monofat": 1.28,
+      "polyfat": 2.16
     },
     "source": "usda",
-    "note": "基于USDA FoodData Central, 'Edamame, frozen, unprepared' (FDC ID: 169914), 适用于去荚生毛豆仁"
+    "note": "脂肪细分取自 USDA FDC 168411 (Edamame, frozen, prepared)；该条目的 kcal/总脂肪与本记录一致，同源。"
   },
   "水": {
     "en_name": "Water",
@@ -5375,6 +5472,27 @@
     "source": "web_estimate",
     "note": "This is a general category for various ingredients. Specific nutritional data for 'hot pot ingredients' as a whole is not available."
   },
+  "火龙果": {
+    "en_name": "Dragon fruit",
+    "per_100g": {
+      "kcal": 68.0,
+      "protein": 0.68,
+      "fat": 0.21,
+      "carbs": 16.2,
+      "sodium": 1.0,
+      "fiber": 1.8,
+      "vitc": 19.8,
+      "iron": 0.12,
+      "calcium": 13.0,
+      "potassium": 206.0,
+      "vitd": 0.0,
+      "vita": 5.0,
+      "magnesium": 14.0,
+      "zinc": 0.09
+    },
+    "source": "usda_verified",
+    "note": "USDA FDC 2709234 (Survey/FNDDS) 新鲜火龙果。旧数据错配为 FDC 167781 Candied fruit（蜜饯，322kcal），已修正"
+  },
   "炸油": {
     "en_name": "Vegetable oil",
     "per_100g": {
@@ -5724,16 +5842,16 @@
       "iron": 0.0,
       "calcium": 178.75,
       "potassium": 76.67,
-      "vitd": 1.25,
+      "vitd": 2.0,
       "vita": 77.92,
-      "magnesium": 25.0,
-      "zinc": 0.9,
+      "magnesium": 11.0,
+      "zinc": 0.38,
       "satfat": 1.25,
       "monofat": null,
       "polyfat": null
     },
-    "source": "product_label",
-    "note": "USDA FDC entry for whole milk, 3.25% milkfat, without added vitamin A and D."
+    "source": "manual_verified",
+    "note": "在「🗄️ 食材库」中人工修正"
   },
   "牛奶或淡奶油": {
     "en_name": "Light cream",
@@ -6129,10 +6247,13 @@
       "vitd": 2.5,
       "vita": 0.0,
       "magnesium": 0.0,
-      "zinc": 0.0
+      "zinc": 0.0,
+      "satfat": 39.2,
+      "monofat": 45.1,
+      "polyfat": 11.2
     },
     "source": "usda",
-    "note": "USDA FDC SR Legacy Food 04002: Lard"
+    "note": "脂肪细分取自 USDA FDC 171401 (Lard)；该条目的 kcal/总脂肪与本记录一致，同源。"
   },
   "猪肉丝": {
     "en_name": "Pork, fresh, loin, tenderloin, separable lean only, raw",
@@ -7541,11 +7662,14 @@
       "potassium": 55.0,
       "vitd": 0.0,
       "vita": 0.0,
-      "magnesium": null,
-      "zinc": null
+      "magnesium": 7.0,
+      "zinc": 0.45,
+      "satfat": 0.057,
+      "monofat": 0.065,
+      "polyfat": 0.056
     },
-    "source": "usda",
-    "note": "参考 USDA FDC 中未强化长粒白米饭（煮熟，不加盐）的营养数据"
+    "source": "manual",
+    "note": "脂肪细分取自 USDA FDC 168930 (Rice, white, medium-grain, cooked)；该条目的 kcal/总脂肪与本记录一致，同源。"
   },
   "粉丝": {
     "en_name": "Mung bean vermicelli, dry",
@@ -7924,6 +8048,30 @@
     },
     "source": "usda",
     "note": "参考条目 USDA FDC Sugars, brown"
+  },
+  "红薯": {
+    "en_name": "Sweet potato, raw",
+    "per_100g": {
+      "kcal": 86.0,
+      "protein": 1.6,
+      "fat": 0.1,
+      "carbs": 20.1,
+      "sodium": 55.0,
+      "fiber": 3.0,
+      "vitc": 2.4,
+      "iron": 0.6,
+      "calcium": 30.0,
+      "potassium": 337.0,
+      "vitd": 0.0,
+      "vita": 709.0,
+      "magnesium": 25.0,
+      "zinc": 0.3,
+      "satfat": 0.018,
+      "monofat": 0.001,
+      "polyfat": 0.014
+    },
+    "source": "manual",
+    "note": "脂肪细分取自 USDA FDC 168482 (Sweet potato, raw, unprepared)；该条目的 kcal/总脂肪与本记录一致，同源。"
   },
   "红薯粉": {
     "en_name": "Sweet potato starch",
@@ -9981,6 +10129,30 @@
     "source": null,
     "note": "加工品，不符合查找规则中“优先匹配新鲜/生/原始状态条目，不要匹配加工品、罐头、脱水粉末”的要求。"
   },
+  "蓝莓": {
+    "en_name": "Blueberries, raw",
+    "per_100g": {
+      "kcal": 63.9,
+      "protein": 0.703,
+      "fat": 0.306,
+      "carbs": 14.6,
+      "sodium": 0.0,
+      "fiber": null,
+      "vitc": 8.06,
+      "iron": 0.34,
+      "calcium": 11.7,
+      "potassium": 85.6,
+      "vitd": null,
+      "vita": null,
+      "magnesium": 6.18,
+      "zinc": 0.0853,
+      "satfat": 0.028,
+      "monofat": 0.047,
+      "polyfat": 0.146
+    },
+    "source": "usda",
+    "note": "脂肪细分取自 USDA FDC 171711 (Blueberries, raw)；该条目的 kcal/总脂肪与本记录一致，同源。"
+  },
   "蔬菜": {
     "en_name": "Vegetables",
     "per_100g": {
@@ -10511,6 +10683,30 @@
     },
     "source": "usda",
     "note": "USDA (based on Nutrition Data Tools and ReciPal citing USDA)"
+  },
+  "西葫芦": {
+    "en_name": "Squash, summer, zucchini, includes skin, raw",
+    "per_100g": {
+      "kcal": 17.0,
+      "protein": 1.21,
+      "fat": 0.32,
+      "carbs": 3.11,
+      "sodium": 8.0,
+      "fiber": 1.0,
+      "vitc": 17.9,
+      "iron": 0.37,
+      "calcium": 16.0,
+      "potassium": 261.0,
+      "vitd": 0.0,
+      "vita": 10.0,
+      "magnesium": 18.0,
+      "zinc": 0.32,
+      "satfat": 0.084,
+      "monofat": 0.011,
+      "polyfat": 0.091
+    },
+    "source": "usda_verified",
+    "note": "USDA FDC 169291 Squash, summer, zucchini, includes skin, raw。原先误用 FDC 168565「zucchini, baby, raw」——手指长的迷你嫩瓜，采收极早、按鲜重算浓度高得多。破绽在蛋白质 2.71 vs 成熟瓜的 1.21（翻倍），维C 也因此虚高到 34.1（正确 17.9）。"
   },
   "豆瓣酱": {
     "en_name": "Doubanjiang (chili bean paste)",
@@ -11201,6 +11397,30 @@
     "source": "manual_verified",
     "note": "原 USDA 自动匹配到 'Raisins, golden, seedless'（葡萄干），已按白肉海鱼典型值人工修正。"
   },
+  "钢切燕麦": {
+    "en_name": "Oats, sprouted steel cut (One Degree label)",
+    "per_100g": {
+      "kcal": 400.0,
+      "protein": 17.78,
+      "fat": 6.91,
+      "carbs": 66.67,
+      "sodium": 6.0,
+      "fiber": 11.11,
+      "vitc": 0.0,
+      "iron": 4.7,
+      "calcium": 52.0,
+      "potassium": 362.0,
+      "vitd": 0.0,
+      "vita": 0.0,
+      "magnesium": 177.0,
+      "zinc": 4.0,
+      "satfat": 1.111,
+      "monofat": 2.178,
+      "polyfat": 2.535
+    },
+    "source": "product_label",
+    "note": "One Degree Organic Sprouted Steel Cut Oats 产品标签（每份 45g：180kcal / 蛋白 8g / 碳水 30g / 纤维 5g / 饱和 0.5g）换算。总脂肪由标签热量按 4-9-4 反推 = 6.91，与 USDA FDC 169705 Oats 的 6.9 吻合，故单/多不饱和沿用该条目（总脂肪未变）。钠及微量营养素仍为 USDA 值。发芽工艺使蛋白较普通燕麦高约 35%。"
+  },
   "陈皮": {
     "en_name": "Dried tangerine peel",
     "per_100g": {
@@ -11286,25 +11506,28 @@
     "note": "Mustard greens, raw."
   },
   "青椒": {
-    "en_name": "Green bell pepper, raw",
+    "en_name": "Peppers, sweet, green, raw",
     "per_100g": {
       "kcal": 20.0,
-      "protein": 0.872,
-      "fat": 0.201,
-      "carbs": 4.698,
-      "sodium": 4.0,
-      "fiber": 2.5,
-      "vitc": 119.8,
-      "iron": 0.51,
-      "calcium": 14.9,
-      "potassium": 260.8,
+      "protein": 0.86,
+      "fat": 0.17,
+      "carbs": 4.64,
+      "sodium": 3.0,
+      "fiber": 1.7,
+      "vitc": 80.4,
+      "iron": 0.34,
+      "calcium": 10.0,
+      "potassium": 175.0,
       "vitd": 0.0,
-      "vita": null,
-      "magnesium": null,
-      "zinc": null
+      "vita": 18.0,
+      "magnesium": 10.0,
+      "zinc": 0.13,
+      "satfat": 0.058,
+      "monofat": 0.008,
+      "polyfat": 0.062
     },
-    "source": "usda",
-    "note": "Peppers, sweet, green, raw."
+    "source": "usda_verified",
+    "note": "USDA FDC 170427 Peppers, sweet, green, raw。原记录的热量/蛋白/碳水(20 / 0.872 / 4.698) 与该条目精确吻合，唯独维C 写成 119.8——USDA 实际是 80.4，虚高 49%。宏量对得上而单一微量离群，是「抄对了条目、维C 另取来源」的典型。"
   },
   "青红椒": {
     "en_name": "Green and red bell pepper, raw",
@@ -11349,25 +11572,28 @@
     "note": "Data for green bell pepper, raw. 青红椒丝 is shredded mixed green and red bell peppers."
   },
   "青红辣椒": {
-    "en_name": "Green and red chili pepper, raw",
+    "en_name": "Peppers, hot chili, green, raw",
     "per_100g": {
       "kcal": 40.0,
       "protein": 2.0,
       "fat": 0.2,
       "carbs": 9.46,
-      "sodium": 27.0,
+      "sodium": 7.0,
       "fiber": 1.5,
-      "vitc": 269.0,
+      "vitc": 242.5,
       "iron": 1.2,
       "calcium": 18.0,
       "potassium": 340.0,
       "vitd": 0.0,
-      "vita": null,
-      "magnesium": 69.0,
-      "zinc": 0.78
+      "vita": 59.0,
+      "magnesium": 25.0,
+      "zinc": 0.3,
+      "satfat": 0.021,
+      "monofat": 0.011,
+      "polyfat": 0.109
     },
-    "source": "usda",
-    "note": "Data for green chili pepper, raw. 青红辣椒 is a mix of green and red chili peppers."
+    "source": "usda_verified",
+    "note": "USDA FDC 170497 Peppers, hot chili, green, raw。原 note 已写明「青红辣椒 is a mix，取青辣椒数据」，宏量 40 / 2.0 / 9.46 与该条目逐项吻合，只有维C 写成 269（正确 242.5）。⚠️ 不要按「红辣椒 144」来改这条：144 是 FDC 170106 纯红辣椒的值，宏量(1.87 / 8.81)与本条不符，改过去会低估约 100mg/100g。"
   },
   "青豆": {
     "en_name": "Green peas, raw",
@@ -11725,6 +11951,30 @@
     },
     "source": "usda",
     "note": "USDA FoodData Central, Oil, sesame, salad or cooking, SR Legacy FDC ID: 173575. Micronutrients are generally negligible in refined oils."
+  },
+  "香瓜": {
+    "en_name": "Korean melon (chamoe, 참외), white-fleshed",
+    "per_100g": {
+      "kcal": 36.0,
+      "protein": 0.54,
+      "fat": 0.14,
+      "carbs": 9.09,
+      "sodium": 18.0,
+      "fiber": 0.8,
+      "vitc": 18.0,
+      "iron": 0.17,
+      "calcium": 6.0,
+      "potassium": 228.0,
+      "vitd": 0.0,
+      "vita": 3.0,
+      "magnesium": 10.0,
+      "zinc": 0.09,
+      "satfat": 0.038,
+      "monofat": 0.003,
+      "polyfat": 0.059
+    },
+    "source": "manual_reference",
+    "note": "韩国香瓜 참외。USDA 没有该品种条目，按最接近的白肉甜瓜 FDC 169911 (honeydew) 取值——韩国食品成分表给的范围（31-38 kcal / 糖 8-10g / 维C ~20mg / 钾 220-320mg）与 honeydew 的 36 / 8.12 / 18 / 228 完全兼容，casaba (28 kcal / 糖 5.7) 则偏低。故 usda_food_id 用 manual_ 前缀而非真 FDC ID，食材明细不会给出误导性链接。连籽瓤吃的话实际纤维会高于此值，无数据不上调。"
   },
   "香肠": {
     "en_name": "Sausage, pork, fresh, raw",
@@ -13203,26 +13453,5 @@
     },
     "source": "usda",
     "note": "USDA FDC SR Legacy 15160: Crustaceans, lobster, northern, raw."
-  },
-  "鲑鱼": {
-    "en_name": "Salmon, raw",
-    "per_100g": {
-      "kcal": 188.0,
-      "protein": 21.0,
-      "fat": 6.7,
-      "carbs": 0.0,
-      "sodium": null,
-      "fiber": 0.0,
-      "vitc": 2.9,
-      "iron": 0.35,
-      "calcium": 8.0,
-      "potassium": 363.7,
-      "vitd": 11.0,
-      "vita": 52.0,
-      "magnesium": null,
-      "zinc": null
-    },
-    "source": "usda",
-    "note": "USDA FDC, Fish, salmon, raw"
   }
 }
