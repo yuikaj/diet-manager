@@ -1231,6 +1231,30 @@
     "source": "usda",
     "note": "参考USDA FoodData Central中生绿卷心菜 (Cabbage, green, raw) 条目"
   },
+  "北极虾": {
+    "en_name": "Arctic shrimp, cooked, shell-on as weighed (45% edible yield)",
+    "per_100g": {
+      "kcal": 44.6,
+      "protein": 10.8,
+      "fat": 0.126,
+      "carbs": 0.09,
+      "sodium": 50.0,
+      "fiber": null,
+      "vitc": null,
+      "iron": 0.23,
+      "calcium": 31.5,
+      "potassium": 116.5,
+      "vitd": 0.54,
+      "vita": 15.8,
+      "magnesium": 17.6,
+      "zinc": 0.738,
+      "satfat": 0.025,
+      "monofat": 0.022,
+      "polyfat": 0.036
+    },
+    "source": "manual_verified",
+    "note": "按带壳带头整虾称重的口径：USDA 175180（cooked shrimp meat）× 45% 可食部。剥壳只吃肉，壳和头不计入。改可食比例时整条按同一比例重算，不要只改其中几项。"
+  },
   "十三香": {
     "en_name": "Thirteen Spice Powder",
     "per_100g": {
@@ -2635,25 +2659,28 @@
     "note": "参考Sing Kee Foods产品营养标签"
   },
   "带头虾": {
-    "en_name": "Shrimp with head",
+    "en_name": "Shrimp, head-on shell-on, as weighed (alias of 有头虾)",
     "per_100g": {
-      "kcal": 71.0,
-      "protein": 13.61,
-      "fat": 1.01,
-      "carbs": 0.91,
-      "sodium": 566.0,
+      "kcal": 46.8,
+      "protein": 11.1,
+      "fat": 0.281,
+      "carbs": 0.0,
+      "sodium": 65.5,
       "fiber": 0.0,
       "vitc": 0.0,
-      "iron": 0.21,
-      "calcium": 54.0,
-      "potassium": 113.0,
-      "vitd": 0.1,
-      "vita": 54.0,
-      "magnesium": 22.0,
-      "zinc": 0.97
+      "iron": 0.286,
+      "calcium": 35.2,
+      "potassium": 145.2,
+      "vitd": 0.055,
+      "vita": 29.7,
+      "magnesium": 19.2,
+      "zinc": 0.737,
+      "satfat": 0.056,
+      "monofat": 0.047,
+      "polyfat": 0.084
     },
-    "source": "usda",
-    "note": "USDA FDC ID 15149, Crustaceans, shrimp, mixed species, raw"
+    "source": "manual_verified",
+    "note": "= 「有头虾」同口径（带壳带头称重，可食部 55%）。菜谱已统一改用「有头虾」，此条目仅作别名兜底，改数值请连同「有头虾」一起改。基准 USDA 175179 (SR Legacy NDB 15270) Crustaceans, shrimp, raw。"
   },
   "带鱼": {
     "en_name": "Hairtail fish",
@@ -3432,25 +3459,28 @@
     "note": "参考 USDA FDC 'Tapioca, pearl, dry' (calculated from 152g serving)"
   },
   "有头虾": {
-    "en_name": "Shrimp with head",
+    "en_name": "Shrimp, head-on shell-on, as weighed (55%% edible yield)",
     "per_100g": {
-      "kcal": 85.0,
-      "protein": 20.3,
-      "fat": 0.3,
-      "carbs": 0.2,
-      "sodium": 119.0,
+      "kcal": 46.8,
+      "protein": 11.1,
+      "fat": 0.281,
+      "carbs": 0.0,
+      "sodium": 65.5,
       "fiber": 0.0,
       "vitc": 0.0,
-      "iron": 0.5,
-      "calcium": 64.0,
-      "potassium": 259.0,
-      "vitd": 0.1,
-      "vita": 3.0,
-      "magnesium": 39.0,
-      "zinc": 1.3
+      "iron": 0.286,
+      "calcium": 35.2,
+      "potassium": 145.2,
+      "vitd": 0.055,
+      "vita": 29.7,
+      "magnesium": 19.2,
+      "zinc": 0.737,
+      "satfat": 0.056,
+      "monofat": 0.047,
+      "polyfat": 0.084
     },
-    "source": "usda",
-    "note": "USDA FDC 170499 (Shrimp, raw). Nutritional data is for the edible portion of raw shrimp."
+    "source": "manual_verified",
+    "note": "带壳带头整虾称重口径 = 虾仁值 × 55% 可食部。基准 USDA 175179 (SR Legacy NDB 15270) Crustaceans, shrimp, raw。剥壳只吃肉，头和壳不计入。改可食比例时整条按同一比例重算，不要只改其中几项。"
   },
   "有盐黄油": {
     "en_name": "Salted Butter",
@@ -6969,25 +6999,28 @@
     "note": "Data provided for White Wine (Alcoholic beverage, wine, table, white, USDA data). Red wine has similar macronutrients but may differ in micronutrients (e.g., higher iron and potassium)."
   },
   "白虾": {
-    "en_name": "White Shrimp, raw",
+    "en_name": "Shrimp, head-on shell-on, as weighed (alias of 有头虾)",
     "per_100g": {
-      "kcal": 85.0,
-      "protein": 20.1,
-      "fat": 1.0,
+      "kcal": 46.8,
+      "protein": 11.1,
+      "fat": 0.281,
       "carbs": 0.0,
-      "sodium": 119.0,
+      "sodium": 65.5,
       "fiber": 0.0,
       "vitc": 0.0,
-      "iron": 0.52,
-      "calcium": 64.0,
-      "potassium": 264.0,
-      "vitd": 0.1,
-      "vita": 0.0,
-      "magnesium": 35.0,
-      "zinc": 1.3
+      "iron": 0.286,
+      "calcium": 35.2,
+      "potassium": 145.2,
+      "vitd": 0.055,
+      "vita": 29.7,
+      "magnesium": 19.2,
+      "zinc": 0.737,
+      "satfat": 0.056,
+      "monofat": 0.047,
+      "polyfat": 0.084
     },
-    "source": "usda",
-    "note": "Crustaceans, shrimp, raw (not previously frozen), USDA data."
+    "source": "manual_verified",
+    "note": "= 「有头虾」同口径（带壳带头称重，可食部 55%）。菜谱已统一改用「有头虾」，此条目仅作别名兜底，改数值请连同「有头虾」一起改。基准 USDA 175179 (SR Legacy NDB 15270) Crustaceans, shrimp, raw。"
   },
   "白酒": {
     "en_name": "Baijiu (Chinese Liquor)",
@@ -10075,46 +10108,52 @@
     "note": "USDA FoodData Central (Mushrooms, white, raw, NBD ID: 11260)"
   },
   "虾": {
-    "en_name": "Raw Shrimp",
+    "en_name": "Shrimp, head-on shell-on, as weighed (alias of 有头虾)",
+    "per_100g": {
+      "kcal": 46.8,
+      "protein": 11.1,
+      "fat": 0.281,
+      "carbs": 0.0,
+      "sodium": 65.5,
+      "fiber": 0.0,
+      "vitc": 0.0,
+      "iron": 0.286,
+      "calcium": 35.2,
+      "potassium": 145.2,
+      "vitd": 0.055,
+      "vita": 29.7,
+      "magnesium": 19.2,
+      "zinc": 0.737,
+      "satfat": 0.056,
+      "monofat": 0.047,
+      "polyfat": 0.084
+    },
+    "source": "manual_verified",
+    "note": "= 「有头虾」同口径（带壳带头称重，可食部 55%）。菜谱已统一改用「有头虾」，此条目仅作别名兜底，改数值请连同「有头虾」一起改。基准 USDA 175179 (SR Legacy NDB 15270) Crustaceans, shrimp, raw。"
+  },
+  "虾仁": {
+    "en_name": "Shrimp, raw, peeled meat (edible portion)",
     "per_100g": {
       "kcal": 85.0,
       "protein": 20.1,
-      "fat": 0.1,
+      "fat": 0.51,
       "carbs": 0.0,
       "sodium": 119.0,
       "fiber": 0.0,
-      "vitc": 2.0,
+      "vitc": 0.0,
       "iron": 0.52,
       "calcium": 64.0,
       "potassium": 264.0,
-      "vitd": 3.8,
+      "vitd": 0.1,
       "vita": 54.0,
       "magnesium": 35.0,
-      "zinc": 1.3
+      "zinc": 1.3,
+      "satfat": 0.101,
+      "monofat": 0.086,
+      "polyfat": 0.152
     },
-    "source": "usda",
-    "note": "USDA (based on Foodstruct and RecipeTips citing USDA)"
-  },
-  "虾仁": {
-    "en_name": "Shrimp, raw",
-    "per_100g": {
-      "kcal": 72.0,
-      "protein": 20.3,
-      "fat": 0.5,
-      "carbs": 0.0,
-      "sodium": 639.52,
-      "fiber": 0.0,
-      "vitc": 0.0,
-      "iron": 0.18,
-      "calcium": 60.48,
-      "potassium": 420.0,
-      "vitd": 0.0,
-      "vita": 0.0,
-      "magnesium": null,
-      "zinc": null
-    },
-    "source": "usda",
-    "note": "USDA FoodData Central (Raw Shrimp)"
+    "source": "manual_verified",
+    "note": "去壳虾肉口径，称重即可食部。基准 USDA 175179 (SR Legacy NDB 15270) Crustaceans, shrimp, raw。维D/维A 借自 USDA 174210（保水条目，偏保守）；膳食纤维/维C 按'确实不含'填 0。若买的是保水虾仁（配料表含磷酸盐/盐），应改用 174210 整条：71 kcal / 蛋白 13.6 / 钠 566。"
   },
   "虾滑": {
     "en_name": "Shrimp paste (minced)",
@@ -12213,25 +12252,28 @@
     "note": "USDA FDC SR Legacy 170069: Cream, fluid, heavy whipping. Assumed same as whipping cream."
   },
   "鲜虾": {
-    "en_name": "Shrimp, mixed species, raw",
+    "en_name": "Shrimp, head-on shell-on, as weighed (alias of 有头虾)",
     "per_100g": {
-      "kcal": 71.0,
-      "protein": 13.61,
-      "fat": 1.01,
-      "carbs": 0.91,
-      "sodium": 566.0,
+      "kcal": 46.8,
+      "protein": 11.1,
+      "fat": 0.281,
+      "carbs": 0.0,
+      "sodium": 65.5,
       "fiber": 0.0,
       "vitc": 0.0,
-      "iron": 0.21,
-      "calcium": 54.0,
-      "potassium": 113.0,
-      "vitd": 0.1,
-      "vita": 54.0,
-      "magnesium": 22.0,
-      "zinc": 0.97
+      "iron": 0.286,
+      "calcium": 35.2,
+      "potassium": 145.2,
+      "vitd": 0.055,
+      "vita": 29.7,
+      "magnesium": 19.2,
+      "zinc": 0.737,
+      "satfat": 0.056,
+      "monofat": 0.047,
+      "polyfat": 0.084
     },
-    "source": "usda",
-    "note": "USDA FDC SR Legacy 15149: Crustaceans, shrimp, mixed species, raw. Sodium content can vary significantly if treated to retain moisture."
+    "source": "manual_verified",
+    "note": "= 「有头虾」同口径（带壳带头称重，可食部 55%）。菜谱已统一改用「有头虾」，此条目仅作别名兜底，改数值请连同「有头虾」一起改。基准 USDA 175179 (SR Legacy NDB 15270) Crustaceans, shrimp, raw。"
   },
   "鲜辣粉": {
     "en_name": "Red chili pepper, raw",
