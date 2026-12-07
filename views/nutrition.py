@@ -1902,6 +1902,7 @@ _ATTRIB_CHOICES = [
     ("polyfat", "多不饱和脂肪", "g"),
     ("carbs", "碳水", "g"), ("sodium", "钠", "mg"),
     ("fiber", "膳食纤维", "g"), ("calcium", "钙", "mg"), ("iron", "铁", "mg"),
+    ("vitc", "维生素C", "mg"),
     ("vita", "维生素A", "µg"), ("vitd", "维生素D", "µg"),
     ("magnesium", "镁", "mg"), ("zinc", "锌", "mg"), ("potassium", "钾", "mg"),
 ]
