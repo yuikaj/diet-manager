@@ -154,6 +154,104 @@ def _qty_headers(shopping_mode: bool) -> None:
 
 # ... (其余 Add/Delete 表单函数保持不变) ...
 
+def _find_hits(data: dict, q: str) -> list:
+    """Substring match across all five categories. Returns [(category, item)]."""
+    q = q.casefold()
+    return [(cat, item) for cat in _INV_CATEGORIES
+            for item in data.get(cat, [])
+            if q in (item.get("name") or "").casefold()]
+
+
+def _find_add_form(name: str) -> None:
+    """Add the thing you just searched for, without hunting for the right tab.
+
+    Deliberately not an st.form: the category selector has to redraw the fields
+    below it (份数/每份克重 mean nothing for a 调味 row), and inside a form nothing
+    reacts until submit.
+    """
+    st.caption(f"库存里没有「{name}」。要现在添加吗：")
+    cat = st.selectbox("分类", _INV_CATEGORIES, key="inv_find_cat",
+                       format_func=lambda c: _INV_CAT_LABELS[c])
+    by_portion = cat in ("leafy_veg", "protein")
+
+    qty = portion_g = 0.0
+    is_perishable = is_frozen = is_staple = False
+    if by_portion:
+        c1, c2 = st.columns(2)
+        qty = c1.number_input("初始份数", min_value=0, value=1, step=1,
+                              key="inv_find_qty")
+        portion_g = c2.number_input(
+            "每份约几克", min_value=1.0, max_value=5000.0,
+            value=default_portion_g(cat), step=50.0, key="inv_find_pw",
+            help="一份大概多重。之后可在该分类的「⚖️ 每份克重」里随时改。")
+        k1, k2, k3 = st.columns(3)
+        is_perishable = k1.checkbox("易坏 🔴", key="inv_find_perish")
+        is_frozen     = k2.checkbox("冷冻",    key="inv_find_frozen")
+        is_staple     = k3.checkbox("常备免记量", key="inv_find_staple",
+                                    help="像葱、鸡蛋这类永远有的，只记有货/缺货，不数份数")
+    notes = st.text_input("备注（可选）", key="inv_find_notes")
+
+    if st.button(f"➕ 添加「{name}」", type="primary", key="inv_find_add"):
+        item_type = "quantity" if (by_portion and not is_staple) else "boolean"
+        new_id = add_item(name, cat, item_type,
+                          is_perishable=is_perishable, is_frozen=is_frozen,
+                          portion_weight_g=float(portion_g) if by_portion
+                          else default_portion_g(cat),
+                          notes=notes or None)
+        if item_type == "quantity" and qty > 0:
+            set_quantity(new_id, float(qty))
+        # The search box keeps its text, so the rerun lands on the hit branch —
+        # "✅ 在 🥬 叶菜 · 1 份" is the confirmation, no toast needed.
+        st.rerun()
+
+
+def _quick_find(data: dict) -> None:
+    """Search-and-add, above the tabs.
+
+    The page had no search at all, so checking whether something was already in
+    stock meant Ctrl+F. Streamlit renders all five tabs into the DOM and expanders
+    are <details>, so the browser's find expands every matching fold across tabs
+    at once and the hit may sit in a tab you aren't looking at. Searching here
+    covers all five categories and says which tab the row lives in.
+    """
+    q = st.text_input(
+        "🔍 找找看有没有", key="inv_find_q", label_visibility="collapsed",
+        placeholder="🔍 找找看库存里有没有 —— 输入食材名，比如「茄子」")
+    q = (q or "").strip()
+    if not q:
+        return
+
+    hits = _find_hits(data, q)
+    with st.container(border=True):
+        if not hits:
+            _find_add_form(q)
+            return
+        for cat, item in hits:
+            where = _INV_CAT_LABELS[cat]
+            c1, c2 = st.columns([3.2, 2.2])
+            if item.get("item_type") == "quantity":
+                qty = item.get("quantity") or 0
+                flag = " · 🔴易坏" if item.get("is_perishable") else ""
+                c1.markdown(f"**{item['name']}**　:gray[在 {where} · {qty:.0f} 份]{flag}")
+                b1, b2, _ = c2.columns([1, 1, 1.4])
+                if b1.button("－", key=f"find_dec_{item['id']}"):
+                    set_quantity(item["id"], max(0.0, qty - 1))
+                    st.rerun()
+                if b2.button("＋", key=f"find_inc_{item['id']}", type="primary"):
+                    set_quantity(item["id"], qty + 1)
+                    st.rerun()
+            else:
+                on = bool(item.get("in_stock"))
+                c1.markdown(f"**{item['name']}**　:gray[在 {where} · "
+                            f"{'✅ 有货' if on else '⬜ 缺货'}]")
+                if c2.button("标为缺货" if on else "标为有货",
+                             key=f"find_tog_{item['id']}",
+                             type="secondary" if on else "primary"):
+                    toggle_in_stock(item["id"], not on)
+                    st.rerun()
+        st.caption("没找到想要的？换个说法再搜——名称是子串匹配。")
+
+
 def _add_bool_form(category: str) -> None:
     with st.expander("➕ 添加条目"):
         with st.form(key=f"add_bool_{category}"):
@@ -550,6 +648,7 @@ def show() -> None:
     c3.metric("常备/干货", f"{bool_in} / {bool_tot} 有货")
     c4.metric("🔴 易坏优先", f"{len(urgent)} 种", delta="需优先" if urgent else None, delta_color="inverse")
 
+    _quick_find(data)
     _ai_inventory_expander()
 
     shopping_mode = st.toggle("🛒 购物模式")

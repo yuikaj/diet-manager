@@ -432,6 +432,33 @@ app 内的 AI 功能（AI 入库/AI 录入/库存解析/购物清单解析）用
 
 **e. 保存今日记录混用旧快照 + 实时控件**：`compute_fullday_silent()` 现在把 `fruits`/`fruit_g` 一并返回，保存时用返回值而非重读 widget——原来"算完营养后改水果再保存"会让存进去的水果清单和热量对不上。
 
+### 45. 库存页搜索框：先查有没有，没有就地加（2026-08-11）
+
+痛点原话：「买了个食材，觉得好像是新的但不确定，先检索一下，检索之后所有东西都
+unfold 了，要再找到添加食材的位置只能搜索或者滚半天」。
+
+**根因不是添加入口的位置**（它本来就在列表之后），而是**这页压根没有搜索框**：
+- 只能用 Chrome 的 Ctrl+F，而 Streamlit 把**五个 tab 全渲染进 DOM**（只是 CSS 隐藏），
+  expander 又是 `<details>` —— 一搜就把五个 tab 里所有匹配的折叠块同时展开，页面结构
+  当场散掉。这就是「所有东西都 unfold」。
+- 命中的还可能在你没打开的那个 tab 里，看得见点不着。
+- 添加入口在列表**之后**，而叶菜有 36 项还分 4 个状态组，滚过去确实要滚半天。
+
+`_quick_find()`（tabs 上方）：子串匹配跨全部五类 →
+- **命中**：显示「在 🥬 叶菜/时令 · 3 份 · 🔴易坏」，按份的就地 ＋/－，布尔的就地切换有货
+- **未命中**：当场给添加表单，名字已经是你搜的那个，分类可选，选到调味/干货/其他时
+  份数和每份克重字段自动收起（对布尔类条目无意义）
+- 添加后**不清空搜索词**，所以同一次 rerun 就变成命中态显示 —— 那行本身就是确认，
+  不需要 toast
+
+实现上刻意**不用 `st.form`**：分类选择器必须能重绘下方字段，而 form 内的控件在提交前
+不触发 rerun。加减用按钮而不是 `number_input`，绕开第 25 条那个"读 DB → 渲染 widget →
+写回"的静默回滚陷阱。
+
+**副产品：搜索一上线就暴露了重复条目** —— 「洋葱」在 `other` 和 `leafy_veg` 各有一条
+（两条都 in_stock=1）。这类跨 tab 重复以前根本看不见，因为没有一个视图会同时显示五类。
+
+
 ### 34. 库存「每份克重」从无入口到逐项可设（2026-08）
 
 `portion_weight_g` 存在已久，但**没有任何 UI 能改它**，值完全取决于是哪条代码路径创建的条目：
@@ -1051,7 +1078,7 @@ python3.9 -m unittest discover -s tests
 | `utils/semantic_search.py` | ChromaDB 语义搜索，`paraphrase-multilingual-MiniLM-L12-v2`，持久化于 `./data/chroma` |
 | `utils/nutrition_advisor.py` | Gemini 营养顾问，3次/天限制存于 `user_settings` |
 | `utils/pdf_generator.py` | reportlab PDF 生成，PingFang 中文字体，餐厅菜单风格正面 |
-| `views/inventory.py` | 库存 UI，5分类标签页，购物模式，份数（直接键入）/常备布尔混合双模式 |
+| `views/inventory.py` | 库存 UI，5分类标签页，购物模式，份数（直接键入）/常备布尔混合双模式，顶部 `_quick_find` 搜索并就地添加（见第 45 条） |
 | `db/inventory.py` | 库存 CRUD，含 `portion_weight_g`、`is_frozen`、`is_perishable` 字段 |
 | `views/recipes.py` | 菜谱库 UI，含 AI 入库（`_view_ai_onboard`）、语义搜索、CRUD 表单 |
 | `views/plan.py` | 今日规划 UI，含「仅显示可做的菜」库存过滤 toggle（默认开启）、确认扣减后菜单保留 + 发布与扣减合并为一个按钮（见第 20 条） |
