@@ -17,8 +17,9 @@ from utils.nutrition_lookup import calc_nutrition_with_breakdown, to_grams
 from utils.recommender import recommend
 from utils.pdf_generator import generate_daily_menu_pdf, open_pdf
 from views.nutrition import (
-    get_pdf_nutrition_dict, get_fruits_list, remember_new_fruits,
-    recipe_ings_for_two, _DINNER_PROTEIN_SHARE, _protein_target,
+    get_pdf_nutrition_dict, compute_fullday_silent, get_fruits_list,
+    remember_new_fruits, recipe_ings_for_two, _DINNER_PROTEIN_SHARE,
+    _protein_target,
 )
 
 # ── Session state keys ────────────────────────────────────────
@@ -373,6 +374,48 @@ def _sort_for_menu(recipes: list) -> list:
     return sorted(recipes, key=_key)
 
 
+def _save_today_nutrition(rids: list, fd: dict = None) -> str:
+    """Write today's nutrition log from the live menu + 备餐控制台 state.
+
+    Returns a fragment for the caller's status line: " · 营养已记录", the
+    overwrite variant, or a ⚠️ on failure (never raises — a failed log must not
+    block the print or the deduction it rides along with).
+
+    Shared by 「🖨️ 打印今日菜单」 and 「✅ 确认并结束」. The log used to be written
+    only by the latter, so a day whose menu was printed and cooked but never
+    run through 扣减 simply had no nutrition record.
+    """
+    try:
+        from db.daily_log import save_daily_log, get_daily_log
+        if fd is None:
+            fd = compute_fullday_silent()   # reads plan_rids — call before any clear
+        today = datetime.now().strftime("%Y-%m-%d")
+        # save_daily_log upserts by date. If today was already recorded — by an
+        # earlier print, or edited by hand in 📈 历史记录 → 单日详情 — say so
+        # instead of replacing it without a word.
+        had_log = get_daily_log(today) is not None
+        save_daily_log(
+            today, fd["total"], rids,
+            list(fd.get("fruits") or []),
+            int(fd.get("fruit_g") or 65),
+            bfst_skip=fd.get("bfst_skip", False),
+            bfst_custom_ings=fd.get("bfst_custom_ings") or [],
+            lunch_skip=fd.get("lunch_skip", False),
+            lunch_custom_ings=fd.get("lunch_custom_ings") or [],
+            staple_ings=fd.get("staple_ings") or [],
+            addon_ings=fd.get("addon_ings") or [],
+            solo_ings=fd.get("solo_ings") or [],
+            ingredients_snapshot=fd.get("snapshot") or [],
+        )
+        msg = (" · 营养记录已更新（覆盖今日原有记录）" if had_log
+               else " · 营养已记录")
+        if miss := fd.get("missing"):
+            msg += f" · ⚠️ 按 0 计入的未知食材：{'、'.join(miss)}"
+        return msg
+    except Exception as e:
+        return f" · ⚠️ 营养记录失败：{e}"
+
+
 def _print_pdf(recipes_by_id: dict) -> None:
     rids = st.session_state.get(_RIDS, [])
     recipes = _sort_for_menu([recipes_by_id[r] for r in rids if r in recipes_by_id])
@@ -383,10 +426,16 @@ def _print_pdf(recipes_by_id: dict) -> None:
     all_ings = {r["id"]: get_ingredients(r["id"]) for r in recipes}
 
     with st.spinner("计算全日营养并生成 PDF…"):
-        nutr = get_pdf_nutrition_dict()   # JIT — pulls live session state
+        fd   = compute_fullday_silent()   # JIT — pulls live session state
+        nutr = get_pdf_nutrition_dict(fd)
         path = generate_daily_menu_pdf(recipes, all_ings, nutr)
+    # Printing the menu is the moment dinner is decided, so the day is logged
+    # here too — from the very same numbers that went onto the paper — and not
+    # only on 扣减, which doesn't always get clicked.
+    nutrition_msg = _save_today_nutrition(rids, fd)
     open_pdf(path)
-    st.success(f"🐾 菜单已经印好啦，正在为你打开：`{path}`")
+    (st.warning if "⚠️" in nutrition_msg else st.success)(
+        f"🐾 菜单已经印好啦，正在为你打开：`{path}`{nutrition_msg}")
 
 
 def _print_control_center() -> None:
@@ -400,7 +449,7 @@ def _print_control_center() -> None:
     restore_fd_state()
     with st.expander("🎛️ 备餐控制台（与全日营养共享设置）", expanded=False):
         st.caption("修改这里的主食 / 水果 / 临时加菜会即时同步到「📊 营养分析 → 全日营养」标签，"
-                   "也会作为 PDF 打印时营养计算的最新依据。")
+                   "也是打印 PDF 和确认扣减时写入今日营养记录的依据。")
 
         # ── Staple ───────────────────────────────────────────
         st.markdown("**🍚 晚餐主食（每人）**")
@@ -454,7 +503,8 @@ def _section_menu(recipes_by_id: dict) -> None:
     h_col, btn_col = st.columns([6, 2])
     h_col.subheader("📋 今日菜单")
     if rids:
-        if btn_col.button("🖨️ 打印今日菜单", use_container_width=True):
+        if btn_col.button("🖨️ 打印今日菜单", use_container_width=True,
+                          help="生成 PDF 的同时把今天的营养记录存进 📊 历史"):
             _print_pdf(recipes_by_id)
 
     if rids:
@@ -647,36 +697,7 @@ def _section_confirm(recipes_by_id: dict) -> None:
     if bc1.button("✅ 确认并结束", type="primary", use_container_width=True):
         # 1. Auto-save nutrition log FIRST (while plan_rids is still populated,
         #    since compute_fullday_silent reads it from session_state)
-        nutrition_msg = ""
-        try:
-            from views.nutrition import compute_fullday_silent
-            from db.daily_log import save_daily_log
-            fd = compute_fullday_silent()
-            today = datetime.now().strftime("%Y-%m-%d")
-            # save_daily_log upserts by date. If today was already recorded —
-            # typically edited by hand in 📈 历史记录 → 单日详情 — say so instead of
-            # replacing it without a word.
-            from db.daily_log import get_daily_log
-            had_log = get_daily_log(today) is not None
-            save_daily_log(
-                today, fd["total"], rids,
-                list(fd.get("fruits") or []),
-                int(fd.get("fruit_g") or 65),
-                bfst_skip=fd.get("bfst_skip", False),
-                bfst_custom_ings=fd.get("bfst_custom_ings") or [],
-                lunch_skip=fd.get("lunch_skip", False),
-                lunch_custom_ings=fd.get("lunch_custom_ings") or [],
-                staple_ings=fd.get("staple_ings") or [],
-                addon_ings=fd.get("addon_ings") or [],
-                solo_ings=fd.get("solo_ings") or [],
-                ingredients_snapshot=fd.get("snapshot") or [],
-            )
-            nutrition_msg = (" · 营养记录已更新（覆盖今日原有记录）" if had_log
-                             else " · 营养已记录")
-            if miss := fd.get("missing"):
-                nutrition_msg += f" · ⚠️ 按 0 计入的未知食材：{'、'.join(miss)}"
-        except Exception as e:
-            nutrition_msg = f" · ⚠️ 营养记录失败：{e}"
+        nutrition_msg = _save_today_nutrition(rids)
 
         # 2. Deduct inventory
         for item_id, vals in deduct_inputs.items():

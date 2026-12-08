@@ -1547,14 +1547,18 @@ def compute_fullday(*, bfst_skip=False, bfst_custom_ings=None,
     }
 
 
-def get_pdf_nutrition_dict() -> dict:
-    """JIT-build the nutr dict expected by `generate_daily_menu_pdf`.
+def get_pdf_nutrition_dict(fd: dict = None) -> dict:
+    """Build the nutr dict expected by `generate_daily_menu_pdf`.
 
-    Pulls live session state via `compute_fullday_silent` — meaning whatever
-    staple / fruit / dinner-addon settings the user has set (on either the
-    plan page's control center or the 全日营养 tab) flow straight through.
+    Without `fd`, pulls live session state via `compute_fullday_silent` —
+    meaning whatever staple / fruit / dinner-addon settings the user has set
+    (on either the plan page's control center or the 全日营养 tab) flow
+    straight through. Pass an `fd` you already computed when the same numbers
+    also go elsewhere (the print button logs the day from them), so the PDF
+    and the record cannot disagree.
     """
-    fd = compute_fullday_silent()
+    if fd is None:
+        fd = compute_fullday_silent()
     t  = fd["total"]
     return {
         "breakfast_kcal":    fd["bfst"]["kcal"] + fd["lunch"]["kcal"] + fd["fruit"]["kcal"],
