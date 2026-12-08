@@ -383,7 +383,7 @@ def _view_ai_onboard() -> None:
             ),
             label_visibility="collapsed",
         )
-        if st.button("🤖 AI 解析", type="primary", use_container_width=True, disabled=not raw.strip()):
+        if st.button("🤖 AI 解析", type="primary", width="stretch", disabled=not raw.strip()):
             st.session_state.pop("ai_ob_err", None)
             with st.spinner("Gemini 正在解析菜谱…"):
                 try:
@@ -447,13 +447,13 @@ def _view_ai_onboard() -> None:
 
         st.divider()
         bc1, bc2 = st.columns(2)
-        if bc2.button("✅ 确认入库", type="primary", use_container_width=True):
+        if bc2.button("✅ 确认入库", type="primary", width="stretch"):
             rid = create_recipe(recipe, ings)
             invalidate_recipes_cache()
             st.session_state["ai_ob_rid"] = rid
             _try_index(get_recipe(rid), get_ingredients(rid))
             st.rerun()
-        if bc1.button("← 重新输入", use_container_width=True):
+        if bc1.button("← 重新输入", width="stretch"):
             for k in ("ai_ob_recipe", "ai_ob_ings", "ai_ob_raw"):
                 st.session_state.pop(k, None)
             st.rerun()
@@ -467,7 +467,7 @@ def _view_ai_onboard() -> None:
     st.subheader("③ 营养数据录入")
     st.caption("自动查询主料营养（SQLite 缓存 → USDA），未找到的可后续在食材库手动补充。")
 
-    if st.button("🔍 触发营养查询", type="primary", use_container_width=True):
+    if st.button("🔍 触发营养查询", type="primary", width="stretch"):
         with st.spinner("查询主料营养数据…"):
             found, missing = _seed_new_ingredients(rid)
         if found:
@@ -483,10 +483,10 @@ def _view_ai_onboard() -> None:
 
     st.divider()
     c1, c2 = st.columns(2)
-    if c1.button("📝 继续编辑此菜谱", use_container_width=True):
+    if c1.button("📝 继续编辑此菜谱", width="stretch"):
         _goto_form("edit", rid)
         st.rerun()
-    if c2.button("🍳 返回菜谱库", use_container_width=True):
+    if c2.button("🍳 返回菜谱库", width="stretch"):
         _goto_list()
         st.rerun()
 
@@ -494,13 +494,13 @@ def _view_ai_onboard() -> None:
 def _view_list() -> None:
     hcol, bcol, aicol, nbcol = st.columns([4, 1, 1.2, 1.3])
     hcol.title("🍳 菜谱库")
-    if bcol.button("➕ 新增", use_container_width=True):
+    if bcol.button("➕ 新增", width="stretch"):
         _goto_form("add")
         st.rerun()
-    if aicol.button("⚡ AI 入库", use_container_width=True, type="primary"):
+    if aicol.button("⚡ AI 入库", width="stretch", type="primary"):
         _goto_ai_onboard()
         st.rerun()
-    if nbcol.button("🗄️ 食材营养库", use_container_width=True):
+    if nbcol.button("🗄️ 食材营养库", width="stretch"):
         st.session_state["_nav_pending"] = "📊 营养分析"
         st.rerun()
 
@@ -519,7 +519,7 @@ def _view_list() -> None:
             idx_count = get_indexed_count()
             st.caption(f"索引中共 {idx_count} 道菜谱")
             if idx_count == 0:
-                if st.button("🗂️ 初始化语义索引", use_container_width=True):
+                if st.button("🗂️ 初始化语义索引", width="stretch"):
                     with st.spinner("正在建立嵌入索引，首次约需1分钟…"):
                         n = index_all_recipes()
                     st.success(f"✅ 已索引 {n} 道菜谱")
@@ -536,7 +536,7 @@ def _view_list() -> None:
                 else:
                     st.info("未找到相似菜谱，尝试更换描述词。")
             if idx_count > 0:
-                if st.button("🔄 重建全量索引", use_container_width=False, key="sem_rebuild"):
+                if st.button("🔄 重建全量索引", width="content", key="sem_rebuild"):
                     with st.spinner("重建中…"):
                         n = index_all_recipes()
                     st.success(f"✅ 已重建，共 {n} 道")
@@ -596,7 +596,7 @@ def _view_list() -> None:
                 st.caption("  |  ".join(sub))
 
         with rc2:
-            if st.button("详情", key=f"det_{r['id']}", use_container_width=True):
+            if st.button("详情", key=f"det_{r['id']}", width="stretch"):
                 _goto_detail(r["id"])
                 st.rerun()
         st.divider()
@@ -628,10 +628,10 @@ def _view_detail() -> None:
     if bk.button("← 返回"):
         _goto_list()
         st.rerun()
-    if ed.button("✏️ 编辑", use_container_width=True):
+    if ed.button("✏️ 编辑", width="stretch"):
         _goto_form("edit", rid)
         st.rerun()
-    if ck.button("✅ 已做", use_container_width=True):
+    if ck.button("✅ 已做", width="stretch"):
         mark_cooked(rid)
         invalidate_recipes_cache()
         st.success("已更新「上次烹饪」时间")
@@ -682,7 +682,7 @@ def _view_detail() -> None:
         for i, pid in enumerate(pairing_ids):
             p = get_recipe(pid)
             if not p: continue
-            if cols[i % len(cols)].button(p["name"], key=f"pair_{pid}", use_container_width=True):
+            if cols[i % len(cols)].button(p["name"], key=f"pair_{pid}", width="stretch"):
                 _goto_detail(pid)
                 st.rerun()
 
@@ -722,7 +722,7 @@ def _view_detail() -> None:
     if st.session_state.get("confirm_delete"):
         st.error("确认删除此菜谱？此操作不可撤销。")
         dc1, dc2 = st.columns(2)
-        if dc1.button("🗑️ 确认删除", type="primary", use_container_width=True):
+        if dc1.button("🗑️ 确认删除", type="primary", width="stretch"):
             delete_recipe(rid)
             invalidate_recipes_cache()
             # Drop it from the embedding index too. Without this the recipe kept
@@ -734,7 +734,7 @@ def _view_detail() -> None:
                     pass
             _goto_list()
             st.rerun()
-        if dc2.button("取消", use_container_width=True):
+        if dc2.button("取消", width="stretch"):
             st.session_state["confirm_delete"] = False
             st.rerun()
     else:
@@ -791,7 +791,7 @@ def _view_form() -> None:
             f"这道菜还带着旧分类 **{'、'.join(legacy_cats)}**，两个选择器都表示不了它。"
             "保存会原样保留；选好上面的荤素/形态后可以点右边清掉。"
         )
-        if lc2.button("🧹 清除旧分类", use_container_width=True):
+        if lc2.button("🧹 清除旧分类", width="stretch"):
             st.session_state["rf_cat_other"] = []
             st.rerun()
 
@@ -895,7 +895,7 @@ def _view_form() -> None:
 
     # ── Save ──────────────────────────────────────────────
     st.divider()
-    if st.button("💾 保存菜谱", type="primary", use_container_width=True):
+    if st.button("💾 保存菜谱", type="primary", width="stretch"):
         name = (st.session_state.get("rf_name") or "").strip()
         if not name:
             st.error("菜名不能为空")

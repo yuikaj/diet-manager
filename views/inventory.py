@@ -125,7 +125,7 @@ def _render_bool_items(items: list) -> None:
                 f"{icon}  {item['name']}",
                 key=f"toggle_{item['id']}",
                 help=item.get("notes") or None,
-                use_container_width=True,
+                width="stretch",
             ):
                 toggle_in_stock(item["id"], not in_stock)
                 st.rerun()
@@ -152,7 +152,7 @@ def _render_portion_item(item: dict, shopping_mode: bool, step_qty: int = 1,
             key=f"add_{item['id']}",
             label_visibility="collapsed",
         )
-        if c4.button("录入", key=f"save_{item['id']}", type="primary", use_container_width=True):
+        if c4.button("录入", key=f"save_{item['id']}", type="primary", width="stretch"):
             if add_qty > 0:
                 set_quantity(item["id"], qty + add_qty)
                 st.rerun()
@@ -592,7 +592,7 @@ def _ai_inventory_expander() -> None:
 
             st.divider()
             bc1, bc2 = st.columns(2)
-            if bc2.button("✅ 确认入库", type="primary", use_container_width=True):
+            if bc2.button("✅ 确认入库", type="primary", width="stretch"):
                 added, updated = 0, 0
                 for i, item in enumerate(parsed):
                     name      = item["name"]
@@ -637,7 +637,7 @@ def _ai_inventory_expander() -> None:
                 st.session_state["ai_inv_msg"] = f"✅ 入库完成：新建 {added} 项 · 累加 {updated} 项"
                 st.rerun()
 
-            if bc1.button("← 重新输入", use_container_width=True):
+            if bc1.button("← 重新输入", width="stretch"):
                 st.session_state.pop("ai_inv_parsed", None)
                 st.rerun()
             return
@@ -650,7 +650,7 @@ def _ai_inventory_expander() -> None:
             placeholder="例如：黄瓜3份 羊肉两份 秋葵2份 半份生菜 一包冻虾仁",
             label_visibility="collapsed",
         )
-        if st.button("🤖 AI 解析", type="primary", use_container_width=True,
+        if st.button("🤖 AI 解析", type="primary", width="stretch",
                      disabled=not raw.strip()):
             st.session_state.pop("ai_inv_err", None)
             with st.spinner("Gemini 正在解析…"):

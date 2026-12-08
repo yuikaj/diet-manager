@@ -336,7 +336,7 @@ def show() -> None:
     )
     # No `disabled=` — text only reaches the server on blur, so the first click
     # would land on a still-disabled button and be swallowed (CLAUDE.md 第 23 条).
-    if ac2.button("➕ 添加", use_container_width=True):
+    if ac2.button("➕ 添加", width="stretch"):
         name = new_store.strip()
         existing_ci = {s.casefold(): s for s in data}
         if not name:
@@ -348,7 +348,7 @@ def show() -> None:
             _save(data)
             st.session_state["shop_new_store_v"] = ver + 1   # plain key — safe
             st.rerun()
-    if ac3.button("🗑️ 清空全部", use_container_width=True,
+    if ac3.button("🗑️ 清空全部", width="stretch",
                   help="删除所有店和清单内容（不可撤销）"):
         if clear_armed:
             _save({})
@@ -375,7 +375,7 @@ def show() -> None:
                 st.markdown(f"**🛒 {s['name']}**  ·  _{len(s.get('items', []))} 项_")
                 st.caption(items_str)
             bc1, bc2 = st.columns(2)
-            if bc2.button("✅ 累加入清单", type="primary", use_container_width=True):
+            if bc2.button("✅ 累加入清单", type="primary", width="stretch"):
                 # Fold onto an existing store that differs only in case — the
                 # prompt asks for normalised names but doesn't guarantee them,
                 # and "hmart" arriving next to "Hmart" would split the list in two.
@@ -400,7 +400,7 @@ def show() -> None:
                     _bump_store_version(s["name"])
                 st.success("✅ 已合并到清单")
                 st.rerun()
-            if bc1.button("← 取消", use_container_width=True):
+            if bc1.button("← 取消", width="stretch"):
                 st.session_state.pop("shop_ai_parsed", None)
                 st.rerun()
         else:
@@ -416,7 +416,7 @@ def show() -> None:
                 label_visibility="collapsed",
             )
             if st.button("🤖 AI 解析", type="primary",
-                         disabled=not raw.strip(), use_container_width=True):
+                         disabled=not raw.strip(), width="stretch"):
                 st.session_state.pop("shop_ai_error", None)
                 with st.spinner("Gemini 解析中…"):
                     try:
@@ -487,7 +487,7 @@ def show() -> None:
                     st.error(err)
 
                 if st.button(f"📦 入库并清空「{sel}」清单",
-                             type="primary", use_container_width=True):
+                             type="primary", width="stretch"):
                     to_commit = [(n, q) for n, q in buys.items() if q > 0]
                     if not to_commit:
                         st.warning("所有项都填 0，没有可入库的内容")

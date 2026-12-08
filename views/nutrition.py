@@ -527,7 +527,7 @@ def _results(nutr: MealNutrition, breakdown: list) -> None:
             st.dataframe(
                 breakdown,
                 column_config={"USDA": st.column_config.LinkColumn("USDA", display_text="🔗")},
-                use_container_width=True,
+                width="stretch",
                 hide_index=True,
             )
             ingredient_fix_form([r["食材"] for r in breakdown], "fixfd")
@@ -607,7 +607,7 @@ def _tab_calc() -> None:
             return
         st.caption(f"已解析 {len(ingredients)} 种食材")
 
-    if st.button("🔍 开始计算", type="primary", use_container_width=True):
+    if st.button("🔍 开始计算", type="primary", width="stretch"):
         with st.spinner("正在查询营养数据（首次需联网查询 USDA，后续走本地缓存）…"):
             nutr, bd = calc_nutrition_with_breakdown(ingredients)
         st.session_state["_n_nutr"] = nutr
@@ -638,7 +638,7 @@ def _tab_lookup() -> None:
              "校正过的食材仍以该文件为准（它就是用来盖掉 USDA 错误匹配的），"
              "要改这类食材请用下方「🗄️ 食材库」的编辑表格。",
     )
-    do_search     = c3.button("查询", use_container_width=True)
+    do_search     = c3.button("查询", width="stretch")
 
     if do_search and ing_input.strip():
         name = ing_input.strip()
@@ -916,14 +916,14 @@ def _ai_nutrition_expander() -> None:
                 "🟢 = 缓存已存在（将覆盖）；🔵 = 新建条目。"
             )
             edited = st.data_editor(
-                df, use_container_width=True, hide_index=True,
+                df, width="stretch", hide_index=True,
                 disabled=["状态", "name", "source_note"],
                 num_rows="fixed",
                 key="ai_nutr_editor",
             )
 
             bc1, bc2 = st.columns(2)
-            if bc2.button("✅ 入库", type="primary", use_container_width=True):
+            if bc2.button("✅ 入库", type="primary", width="stretch"):
                 saved = 0
                 for _, row in edited.iterrows():
                     name = str(row["name"])
@@ -947,7 +947,7 @@ def _ai_nutrition_expander() -> None:
                 st.session_state.pop("ai_nutr_parsed", None)
                 st.success(f"✅ 已入库 {saved} 条食材营养")
                 st.rerun()
-            if bc1.button("← 重新输入", use_container_width=True):
+            if bc1.button("← 重新输入", width="stretch"):
                 st.session_state.pop("ai_nutr_parsed", None)
                 st.rerun()
             return
@@ -977,7 +977,7 @@ def _ai_nutrition_expander() -> None:
             placeholder=placeholder,
             label_visibility="collapsed",
         )
-        if st.button("🔍 AI 查询 / 解析", type="primary", use_container_width=True,
+        if st.button("🔍 AI 查询 / 解析", type="primary", width="stretch",
                      disabled=not raw.strip()):
             st.session_state.pop("ai_nutr_error", None)
             with st.spinner("Gemini 正在处理…（约 5-15 秒）"):
@@ -1072,7 +1072,7 @@ def _gap_section(title: str, items: list, note: str) -> None:
         st.caption(f"— {label} —")
         st.dataframe(
             [{"食材": i["name"], "被几道菜使用": i["recipes"]} for i in group],
-            use_container_width=True, hide_index=True,
+            width="stretch", hide_index=True,
         )
     st.caption("复制下面这行，粘到上方「⚡ AI 录入营养数据」即可批量补齐：")
     st.code("、".join(i["name"] for i in mains) or "（无主料需补）", language=None)
@@ -1116,7 +1116,7 @@ def _tab_food_library() -> None:
 
     sc1, sc2 = st.columns([3, 1])
     sc1.caption("直接在表格中修改数值，点击「💾 保存修改」写入。来源标记将变为 manual。")
-    if sc2.button("🔄 同步 local_nutrition.json", use_container_width=True,
+    if sc2.button("🔄 同步 local_nutrition.json", width="stretch",
                   help="将 seed_nutrition_ai.py 新写入的条目批量导入缓存，之后可在表格中编辑"):
         n = _sync_local_to_cache()
         if n:
@@ -1158,7 +1158,7 @@ def _tab_food_library() -> None:
 
     edited_df = st.data_editor(
         display_df,
-        use_container_width=True,
+        width="stretch",
         hide_index=True,
         disabled=["食材名", "来源"],
         num_rows="fixed",
@@ -1678,7 +1678,7 @@ def _tab_fullday() -> None:
     st.divider()
 
     # ── Calculate ─────────────────────────────────────────────
-    if st.button("📊 计算今日全日营养", type="primary", use_container_width=True):
+    if st.button("📊 计算今日全日营养", type="primary", width="stretch"):
         _do_compute_fullday()
 
     if "fd_result" not in st.session_state:
@@ -1713,7 +1713,7 @@ def _tab_fullday() -> None:
 
     # ── Save ──────────────────────────────────────────────────
     today = datetime.now().strftime("%Y-%m-%d")
-    if st.button("💾 保存今日记录", type="primary", use_container_width=True):
+    if st.button("💾 保存今日记录", type="primary", width="stretch"):
         save_daily_log(
             today, total,
             res["rids"],
@@ -1750,7 +1750,7 @@ def _tab_fullday() -> None:
             for k, h in zip(tbl_keys, tbl_heads):
                 row[h] = round(float(d.get(k, 0.0)), 1)
             rows.append(row)
-        st.dataframe(rows, use_container_width=True, hide_index=True)
+        st.dataframe(rows, width="stretch", hide_index=True)
 
     # ── DRI bars ──────────────────────────────────────────────
     st.divider()
@@ -1804,7 +1804,7 @@ def _tab_fullday() -> None:
                     r = get_recipe(rid)
                     if r:
                         dinner_names.append(r["name"])
-                if st.button("✨ 获取今日营养建议", type="primary", use_container_width=True,
+                if st.button("✨ 获取今日营养建议", type="primary", width="stretch",
                              key="ai_advice_btn"):
                     with st.spinner("AI 营养师正在分析…"):
                         advice = get_nutrition_advice(total, dinner_names, _dri())
@@ -2002,7 +2002,7 @@ def _day_detail(log: dict) -> None:
         r[cn] = f"{r['_v']:.2f} {unit}"
         r["占比"] = f"{100 * r['_v'] / total:.0f}%"
     st.dataframe([{k: v for k, v in r.items() if k != "_v"} for r in rows][:15],
-                 use_container_width=True, hide_index=True)
+                 width="stretch", hide_index=True)
 
     saved = float(stored.get(key) or 0)
     st.caption(f"逐食材合计 **{total:.1f} {unit}**　·　保存时记录的是 **{saved:.1f} {unit}**")
@@ -2046,7 +2046,7 @@ def _tab_history() -> None:
             v = log.get(k)
             row[h] = round(float(v), 1) if v is not None and k != "date" else (v or "")
         rows.append(row)
-    st.dataframe(rows, use_container_width=True, hide_index=True)
+    st.dataframe(rows, width="stretch", hide_index=True)
 
     if len(logs) >= 3:
         st.divider()
@@ -2151,7 +2151,7 @@ def _tab_history() -> None:
             row[label] = f"{icon}{pct:.0f}%"
         dri_rows.append(row)
 
-    st.dataframe(dri_rows, use_container_width=True, hide_index=True)
+    st.dataframe(dri_rows, width="stretch", hide_index=True)
     ceilings = "、".join(lbl for _, lbl, _, w in _HISTORY_DRI if w)
     st.caption(
         f"**带 ↓ 的是上限，越低越好**（{ceilings}）：✅ <85% · 🟡 85–99%（接近上限）· 🔴 ≥100%（超标）  \n"
@@ -2269,7 +2269,7 @@ def _day_editor(default_date, logs_by_date: dict) -> None:
     else:
         staple_ings = []
 
-    if st.button(f"💾 保存到 {iso}", type="primary", use_container_width=True,
+    if st.button(f"💾 保存到 {iso}", type="primary", width="stretch",
                  key=f"{K}save"):
         res = compute_fullday(
             bfst_skip=bf_skip, bfst_custom_ings=bf_custom,

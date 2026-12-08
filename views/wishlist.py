@@ -170,7 +170,7 @@ def _section_stage(recipes_by_id: dict) -> None:
         placeholder="如：朋友推荐 / 周末聚餐 / 用上次买的香料",
     )
 
-    if st.button("⭐ 写入食愿之书", type="primary", use_container_width=True):
+    if st.button("⭐ 写入食愿之书", type="primary", width="stretch"):
         existing = _load()
         existing_rids  = {w["recipe_id"]  for w in existing if w.get("recipe_id")}
         existing_names = {w["custom_name"] for w in existing if w.get("custom_name")}

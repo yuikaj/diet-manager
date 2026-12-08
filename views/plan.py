@@ -233,7 +233,7 @@ def _nutrition_preview(recipe_ids: list, ph: list, recipes_by_id: dict) -> None:
             st.dataframe(
                 bds,
                 column_config={"USDA": st.column_config.LinkColumn("USDA", display_text="🔗")},
-                use_container_width=True,
+                width="stretch",
                 hide_index=True,
             )
             from views.nutrition import ingredient_fix_form
@@ -298,7 +298,7 @@ def _section_recommend() -> None:
         help="排除总时长（实操+等待）超过此预算的菜。默认 90min ≈ 5pm 开始 6:30pm 开饭。"
              "周末想炖大菜可调到 180+。",
     )
-    if c_btn.button("🎲 今日推荐", type="primary", use_container_width=True):
+    if c_btn.button("🎲 今日推荐", type="primary", width="stretch"):
         from views.wishlist import get_active_wishlist_recipe_ids
         with st.spinner("正在生成推荐菜单…"):
             combos = recommend(
@@ -358,7 +358,7 @@ def _section_recommend() -> None:
                     st.warning(w, icon="⚠️")
 
                 if st.button("✅ 采用此套餐（替换当前菜单）", key=f"adopt_{ci}",
-                             use_container_width=True):
+                             width="stretch"):
                     st.session_state[_RIDS]    = [r["id"] for r in recipes]
                     st.session_state[_CONFIRM] = False
                     st.session_state[_COMBOS]  = None
@@ -503,7 +503,7 @@ def _section_menu(recipes_by_id: dict) -> None:
     h_col, btn_col = st.columns([6, 2])
     h_col.subheader("📋 今日菜单")
     if rids:
-        if btn_col.button("🖨️ 打印今日菜单", use_container_width=True,
+        if btn_col.button("🖨️ 打印今日菜单", width="stretch",
                           help="生成 PDF 的同时把今天的营养记录存进 📊 历史"):
             _print_pdf(recipes_by_id)
 
@@ -610,7 +610,7 @@ def _section_confirm(recipes_by_id: dict) -> None:
         else:
             # Menu emptied after confirming — don't claim a menu is "still up there".
             st.info("🐾 今天已经扣过库存了。菜单已被清空，可以重新选菜（今天做过的菜不会重复扣减）。")
-        if st.button("🆕 开始新一轮规划（清空当前菜单）", use_container_width=True):
+        if st.button("🆕 开始新一轮规划（清空当前菜单）", width="stretch"):
             _start_new_round(retract_published=True)
             st.rerun()
         return
@@ -627,7 +627,7 @@ def _section_confirm(recipes_by_id: dict) -> None:
                      else f"📢 重新发布 · 确认新增的 {len(pending)} 道菜")
         else:
             label = "📢 发布并记入今日营养"   # placeholder-only: nothing to deduct
-        if st.button(label, type="primary", use_container_width=True,
+        if st.button(label, type="primary", width="stretch",
                      help="家人打开「🍽️ 今夜のおすすめ」就能看到今天的菜和营养摘要"):
             published = True
             try:
@@ -694,7 +694,7 @@ def _section_confirm(recipes_by_id: dict) -> None:
                "确认后还会自动：① 扣减库存份数  ② 标记菜谱已做（48h 防厌倦生效）  ③ 保存今日营养记录到 📊 历史")
 
     bc1, bc2 = st.columns(2)
-    if bc1.button("✅ 确认并结束", type="primary", use_container_width=True):
+    if bc1.button("✅ 确认并结束", type="primary", width="stretch"):
         # 1. Auto-save nutrition log FIRST (while plan_rids is still populated,
         #    since compute_fullday_silent reads it from session_state)
         nutrition_msg = _save_today_nutrition(rids)
@@ -730,7 +730,7 @@ def _section_confirm(recipes_by_id: dict) -> None:
         st.balloons()
         st.rerun()
 
-    if bc2.button("← 取消扣减", use_container_width=True,
+    if bc2.button("← 取消扣减", width="stretch",
                   help="只取消库存扣减，菜单已经发布出去了，家人那边不受影响"):
         st.session_state[_CONFIRM] = False
         st.rerun()
@@ -780,7 +780,7 @@ def _section_picker(all_recipes: list, recipes_by_id: dict) -> None:
                     p = recipes_by_id[pid]
                     if cols[i % len(cols)].button(
                         f"＋ {p['name']}  _(搭配 {anchor})_",
-                        key=f"pair_add_{pid}", use_container_width=True,
+                        key=f"pair_add_{pid}", width="stretch",
                     ):
                         st.session_state[_RIDS].append(pid)
                         # Same as the other add/remove sites: collapse the open
@@ -861,9 +861,9 @@ def _section_picker(all_recipes: list, recipes_by_id: dict) -> None:
 
         already = r["id"] in current
         if already:
-            c4.button("✓ 已选", key=f"pick_{r['id']}", disabled=True, use_container_width=True)
+            c4.button("✓ 已选", key=f"pick_{r['id']}", disabled=True, width="stretch")
         else:
-            if c4.button("＋ 加入", key=f"pick_{r['id']}", use_container_width=True):
+            if c4.button("＋ 加入", key=f"pick_{r['id']}", width="stretch"):
                 st.session_state[_RIDS].append(r["id"])
                 st.session_state[_CONFIRM] = False
                 st.rerun()
@@ -883,7 +883,7 @@ def _section_placeholder() -> None:
         label_visibility="collapsed",
     )
     bc1, bc2 = st.columns([1, 1])
-    if bc1.button("✔ 更新占位菜", use_container_width=True):
+    if bc1.button("✔ 更新占位菜", width="stretch"):
         raw    = st.session_state.get("plan_ph_raw", "")
         parsed = _parse_ph(raw)
         st.session_state[_PH]      = parsed
@@ -891,7 +891,7 @@ def _section_placeholder() -> None:
         if parsed:
             st.toast(f"已录入 {len(parsed)} 种临时食材")
         st.rerun()
-    if bc2.button("🗑️ 清空", use_container_width=True):
+    if bc2.button("🗑️ 清空", width="stretch"):
         st.session_state[_PH]           = []
         st.session_state["plan_ph_raw"] = ""
         st.session_state[_CONFIRM]      = False
