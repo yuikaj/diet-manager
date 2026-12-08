@@ -28,7 +28,7 @@ The layering earns its keep in the opposite direction from the one it was design
 
 **What this is not:** first-resolution attribution, not a runtime hit rate. Tiers 2 and 3 both write through to the cache on success, so once warm, every lookup is a tier-1 hit by construction — instrumenting the live path would report ~100% tier 1 and measure only how warm the cache is. The question worth answering is the cold one: when a new ingredient appears, who resolves it?
 
-Reproduce with `python3.9 scripts/tier_attribution.py` (read-only, no dependencies).
+Reproduce with `.venv/bin/python scripts/tier_attribution.py` (read-only, no dependencies).
 
 ## Features
 
@@ -52,17 +52,17 @@ cp .env.example .env   # or create .env manually
 # Required: GEMINI_API_KEY, USDA_API_KEY
 
 # 3. Initialize the database (idempotent, safe to re-run)
-python3.9 db/init_db.py
+.venv/bin/python db/init_db.py
 
 # 4. Launch the app
-python3.9 -m streamlit run app.py
+.venv/bin/python -m streamlit run app.py
 ```
 
 ### First-time semantic search setup
 
 ```bash
 # Build the ChromaDB recipe index (run once, or click the button in the UI)
-python3.9 scripts/build_recipe_embeddings.py
+.venv/bin/python scripts/build_recipe_embeddings.py
 ```
 
 ## Environment Variables
@@ -84,19 +84,19 @@ USDA_API_KEY=...      # USDA FoodData Central key (free at fdc.nal.usda.gov)
 ### gen_recipe_descriptions.py
 
 ```bash
-python3.9 scripts/gen_recipe_descriptions.py              # all recipes missing en_name
-python3.9 scripts/gen_recipe_descriptions.py --force      # re-generate all
-python3.9 scripts/gen_recipe_descriptions.py --recipe 红烧肉  # single recipe
-python3.9 scripts/gen_recipe_descriptions.py --dry-run    # list targets only
+.venv/bin/python scripts/gen_recipe_descriptions.py              # all recipes missing en_name
+.venv/bin/python scripts/gen_recipe_descriptions.py --force      # re-generate all
+.venv/bin/python scripts/gen_recipe_descriptions.py --recipe 红烧肉  # single recipe
+.venv/bin/python scripts/gen_recipe_descriptions.py --dry-run    # list targets only
 ```
 
 ### seed_nutrition_ai.py
 
 ```bash
-python3.9 scripts/seed_nutrition_ai.py                    # fill all missing nutrition
-python3.9 scripts/seed_nutrition_ai.py --recipe 红烧肉    # one recipe
-python3.9 scripts/seed_nutrition_ai.py --ingredient 猪五花 # one ingredient
-python3.9 scripts/seed_nutrition_ai.py --manual-update --data '{"name":"鸡蛋","calories_per_100g":143}'
+.venv/bin/python scripts/seed_nutrition_ai.py                    # fill all missing nutrition
+.venv/bin/python scripts/seed_nutrition_ai.py --recipe 红烧肉    # one recipe
+.venv/bin/python scripts/seed_nutrition_ai.py --ingredient 猪五花 # one ingredient
+.venv/bin/python scripts/seed_nutrition_ai.py --manual-update --data '{"name":"鸡蛋","calories_per_100g":143}'
 ```
 
 ## Architecture

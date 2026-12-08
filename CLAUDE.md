@@ -179,7 +179,7 @@ PRD 描述的是三级降级；实际实现了 **3 层查询 + 1 层兜底**（S
 - 菜谱详情页显示菜系徽章和可点击的搭配菜谱卡片（点击跳转）。
 
 ### 15a. 确认扣减 → 自动保存营养记录
-原 `_section_confirm` 在确认菜单后只扣减库存 + `mark_cooked`，**未保存营养记录** → 用户必须先去 📊 营养分析手动保存，否则确认后 `plan_rids` 被清空就再也算不出当天数据了。修复：在 `bc1` 按钮处理器开头加 JIT 调用 `compute_fullday_silent()` + `save_daily_log()`，**先存营养再扣库存**（顺序关键：silent compute 读 plan_rids，必须在清空前调）。失败容错：营养保存出错只显示 warning，不阻断扣减流程。
+原 `_section_confirm` 在确认菜单后只扣减库存 + `mark_cooked`，**未保存营养记录** → 用户必须先去 📊 营养分析手动保存，否则确认后 `plan_rids` 被清空就再也算不出当天数据了。修复：在 `bc1` 按钮处理器开头加 JIT 调用 `compute_fullday_silent()` + `save_daily_log()`，**先存营养再扣库存**（顺序关键：silent compute 读 plan_rids，必须在清空前调）。失败容错：营养保存出错只显示 warning，不阻断扣减流程。**2026-12-08 起「🖨️ 打印今日菜单」也写这条记录**（见第 47 条）。
 
 ### 15. PDF 打印营养计算 JIT 化 + 跨页备餐控制台
 原痛点：在 `plan.py` 打印 PDF 时，临时加菜 / 主食 / 水果 的最新状态必须先切到 `nutrition.py` 点击「计算全日营养」按钮才能生效，否则 PDF 使用过期或默认数据，体验割裂。
@@ -499,6 +499,37 @@ unfold 了，要再找到添加食材的位置只能搜索或者滚半天」。
 
 历史 `daily_logs` 里已存的数值不变；在「📖 单日详情 → ✏️ 修改这天」保存一次会用
 新数据重算那天。
+
+### 47. 打印菜单即记录营养 + 一批交互小修（2026-12-08）
+
+**症状**：12-07 打印了菜单、做了饭，`daily_logs` 里却没有那天——营养记录只在
+「✅ 确认并结束」（扣减流程末尾）那一步写入（第 15a 条），而那天没走扣减。
+
+打印本身就是"今晚吃什么已经定了"的时刻，所以 `_print_pdf` 现在也写 `daily_logs`，
+用的是**同一份** `compute_fullday_silent()` 结果（`get_pdf_nutrition_dict(fd)` 接受传入的
+fd），纸上的营养块和记录不可能不一致。写入逻辑收进
+`views/plan.py:_save_today_nutrition(rids, fd=None)`，确认按钮和打印按钮共用；当天已有
+记录时提示「营养记录已更新（覆盖今日原有记录）」。打印后再确认扣减会再覆盖一次——两次
+用的都是当时的控制台状态，后者更新，这是预期行为。
+
+**同批的交互小修**：
+- 库存「➕ 添加条目」默认 **1 份**（原 0 份会落进「已用完」，还得再点一下 +；`_quick_find`
+  的添加表单本来就是 1）
+- 库存 **± 不再二次 rerun**：`_render_portion_item` 写库后直接按新值画这一行；顶部四个
+  metric 改为 `show()` 开头用 `st.container()` 占位、末尾 `_render_metrics(get_all_inventory())`
+  用一次新读取填充（写操作已清缓存，所以读到的是新值；没写则命中缓存不多花钱）。
+  每次 ± 从跑两遍脚本变成一遍。`number_input` 的 key 仍带 DB 值（第 25 条），下一轮
+  自然重建
+- 食愿之书「📖 卷宗」改为 `st.container(horizontal=True)` 行，手机不再拆行（已知问题
+  第 8 条，已解决）
+- 单日详情 ">5% 差异" 文案只对早期格式的记录（`dinner_placeholder` 里没有 `addon_ings`
+  key）说"加菜无法还原"（已知问题第 9 条，已解决）
+- 62 处 `use_container_width=True/False` → `width="stretch"/"content"`。Streamlit 1.50
+  的弃用警告写明 2025-12-31 后移除，现在还能跑，升级就会一起报错
+
+验证方式：`streamlit.testing.v1.AppTest` 跑在 scratchpad 里的项目副本上（`Connection.backup()`
+取 DB 快照，`open_pdf`/`generate_daily_menu_pdf` 打桩），八个页面全部渲染无异常；
+± 一次后同一轮里行文案和 metric 都已是新值；打印一次 `daily_logs` 出现当天、再打印提示覆盖。
 
 ### 34. 库存「每份克重」从无入口到逐项可设（2026-08）
 
@@ -1026,7 +1057,7 @@ Gemini 开始往里写值，`plan.py`/`tonight.py` 的双重打折让钠算错 1
 正是这些测试要防的那类静默污染）。用 stdlib `unittest`，不需要装 pytest。
 
 ```
-python3.9 -m unittest discover -s tests
+.venv/bin/python -m unittest discover -s tests
 ```
 
 **测试本身也验证过**：把 9 个历史 bug 逐个注入一份 `git checkout-index` 出来的副本
@@ -1085,13 +1116,13 @@ python3.9 -m unittest discover -s tests
 
 6. **语义搜索偏离**：当前的语义索引在处理“清淡一些”等模糊口味描述时存在偏移（由于向量空间中负面词汇的关联）。短期方案：手动在 UI 过滤或通过 cuisine/tag 硬过滤。
 
-7. **微量营养素仍有 ~14% 用量未覆盖**：维A/镁/锌回填到加权 86% 后停手（回填按用量排序，长尾收益递减）。想继续补：`python3.9 scripts/ai_fill_micronutrients.py --nutrient vita,magnesium,zinc --top 150`（已核对：`--nutrient` 吃逗号分隔，`--top` 存在，三个名字都在脚本词表里）。脂肪细分同理，当前加权 83%。
+7. **微量营养素仍有 ~14% 用量未覆盖**：维A/镁/锌回填到加权 86% 后停手（回填按用量排序，长尾收益递减）。想继续补：`.venv/bin/python scripts/ai_fill_micronutrients.py --nutrient vita,magnesium,zinc --top 150`（已核对：`--nutrient` 吃逗号分隔，`--top` 存在，三个名字都在脚本词表里）。脂肪细分同理，当前加权 83%。
 
    ⚠️ **86% / 83% 都是一次性人工测算，代码里没有对应实现，无法重算或验证**。`fat_detailed` 那个覆盖率（`views/nutrition.py` 会提示"只有 X% 的脂肪有细分数据"）算的是**当次/当日实际摄入**的即时值，口径不是"全库加权"，别把两个数字当成同一个东西。同理第 36 条那张前后对比表里的百分比也只是当时跑出来的快照。
 
-8. **食愿之书「📖 卷宗」已存清单仍用 `st.columns`**：`views/wishlist.py` 的 `_list_view()`（展示已经写入书中的条目）还是分栏布局，在窄屏会被拆成多行——跟当初「➕ 录入新愿」浏览列表一样的问题，只是还没照 `st.container(horizontal=True)` 的模式重做。优先级不高（这里主要是查看，不是高频操作），但如果继续做手机端优化，这是下一个该动的地方。
+8. ~~已解决（2026-12-08，见第 47 条）~~ **食愿之书「📖 卷宗」已存清单仍用 `st.columns`**：`views/wishlist.py` 的 `_list_view()`（展示已经写入书中的条目）还是分栏布局，在窄屏会被拆成多行——跟当初「➕ 录入新愿」浏览列表一样的问题，只是还没照 `st.container(horizontal=True)` 的模式重做。优先级不高（这里主要是查看，不是高频操作），但如果继续做手机端优化，这是下一个该动的地方。
 
-9. **单日详情的 ">5% 差异" 提示文案已过期**：`views/nutrition.py` 那句「另外「临时加菜」只在记录里留下了名字、没留克重，无法还原」是第 37 条时期的真话，但第 42 条 g 已经把加菜/外食**带克重**存进 `dinner_placeholder` 了。对那之后写入的记录这句话不成立（旧记录仍成立）。`_log_meal_sources` 的 docstring 区分了新旧，UI 文案没跟上。**没改**，因为文案要区分"这条记录是哪个时期写的"，不是一句话能替换掉的。
+9. ~~已解决（2026-12-08，见第 47 条，文案按记录格式新旧区分）~~ **单日详情的 ">5% 差异" 提示文案已过期**：`views/nutrition.py` 那句「另外「临时加菜」只在记录里留下了名字、没留克重，无法还原」是第 37 条时期的真话，但第 42 条 g 已经把加菜/外食**带克重**存进 `dinner_placeholder` 了。对那之后写入的记录这句话不成立（旧记录仍成立）。`_log_meal_sources` 的 docstring 区分了新旧，UI 文案没跟上。**没改**，因为文案要区分"这条记录是哪个时期写的"，不是一句话能替换掉的。
 
 10. **几处数据层的小漂移（不影响计算，但会误导核对）**：
     - `胡萝卜` 缓存里 `usda_food_id=170500`，而 `en_name` 和第 36 条都写 FDC **170393** —— 食材明细里那个 🔗 会跳到另一条食物
@@ -1122,7 +1153,7 @@ python3.9 -m unittest discover -s tests
 | `views/inventory.py` | 库存 UI，5分类标签页，购物模式，份数（直接键入）/常备布尔混合双模式，顶部 `_quick_find` 搜索并就地添加（见第 45 条） |
 | `db/inventory.py` | 库存 CRUD，含 `portion_weight_g`、`is_frozen`、`is_perishable` 字段 |
 | `views/recipes.py` | 菜谱库 UI，含 AI 入库（`_view_ai_onboard`）、语义搜索、CRUD 表单 |
-| `views/plan.py` | 今日规划 UI，含「仅显示可做的菜」库存过滤 toggle（默认开启）、确认扣减后菜单保留 + 发布与扣减合并为一个按钮（见第 20 条） |
+| `views/plan.py` | 今日规划 UI，含「仅显示可做的菜」库存过滤 toggle（默认开启）、确认扣减后菜单保留 + 发布与扣减合并为一个按钮（见第 20 条）；打印和确认都经 `_save_today_nutrition` 写当日营养记录（见第 47 条） |
 | `views/tonight.py` | 「🍽️ 今夜のおすすめ」只读家人视图（默认首页），读取 `views/plan.py` 手动发布的 `today_menu` |
 | `views/wishlist.py` | 食愿之书 UI，暂存区+浏览列表选菜（非 multiselect），支持未入库的自定义心愿 |
 | `views/nutrition.py` | 全日营养 UI，含早午餐 skip/自定义、主食选项、7日 DRI 热力图 |
@@ -1142,15 +1173,15 @@ python3.9 -m unittest discover -s tests
 | `scripts/ai_fill_fat_detail.py` | Gemini 按脂肪贡献量排序补细分，`--top 46` 覆盖 80% 摄入 |
 | `scripts/ai_fill_micronutrients.py` | Gemini 按用量排序补维A/镁/锌等，`--nutrient vita --top 40` |
 | `scripts/repair_curated_drift.py` | 把缓存里的人工修正写回 `local_nutrition.json`（见第 42 条 c），幂等 |
-| `tests/test_nutrition_math.py` | 算术口径回归测试，`python3.9 -m unittest discover -s tests`（见第 44 条）|
+| `tests/test_nutrition_math.py` | 算术口径回归测试，`.venv/bin/python -m unittest discover -s tests`（见第 44 条）|
 
 ## 运行环境
 
-- Python 3.9（系统 `python` 是 2.7，始终用 `python3.9`）
-- 启动：`python3.9 -m streamlit run app.py`
-- DB：`data/diet.db`，通过 `python3.9 db/init_db.py` 初始化（幂等）
-- 首次使用语义搜索：`python3.9 scripts/build_recipe_embeddings.py`（或在菜谱库 UI 点击初始化按钮）
-- **改动营养/库存/推荐相关逻辑后请跑**：`python3.9 -m unittest discover -s tests`（31 个测试，约 0.01 秒，不碰数据库也不联网）
+- Python 3.9，**一律用项目虚拟环境 `.venv/bin/python`**（生产 launchd 跑的也是它）。系统 `python` 是 2.7；brew 的 `python3.9` 的 `sqlite3` 模块已坏（缺 `/usr/local/opt/sqlite/lib/libsqlite3.0.dylib`，`import sqlite3` 直接失败，2026-12 实测），别再拿它跑任何东西
+- 启动：`.venv/bin/python -m streamlit run app.py`
+- DB：`data/diet.db`，通过 `.venv/bin/python db/init_db.py` 初始化（幂等）
+- 首次使用语义搜索：`.venv/bin/python scripts/build_recipe_embeddings.py`（或在菜谱库 UI 点击初始化按钮）
+- **改动营养/库存/推荐相关逻辑后请跑**：`.venv/bin/python -m unittest discover -s tests`（39 个测试，约 0.01 秒，不碰数据库也不联网）
 
 ## 生产环境（这台 Mac 24 小时常驻，见第 18 条）
 

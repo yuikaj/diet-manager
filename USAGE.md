@@ -9,7 +9,7 @@
 ### 1️⃣ 启动 app
 
 ```bash
-python3.9 -m streamlit run app.py
+.venv/bin/python -m streamlit run app.py
 ```
 
 浏览器自动打开 `http://localhost:8501`。侧边栏 6 个页面：
@@ -403,7 +403,7 @@ whole foods: 三文鱼
 
 **何时不用**：知道具体菜名就用顶部搜索框，更快更准。
 
-> 💡 首次使用需点「初始化索引」按钮（一次性建 embedding），或 CLI `python3.9 scripts/build_recipe_embeddings.py`。新加的菜会自动增量索引。
+> 💡 首次使用需点「初始化索引」按钮（一次性建 embedding），或 CLI `.venv/bin/python scripts/build_recipe_embeddings.py`。新加的菜会自动增量索引。
 
 ---
 
@@ -639,7 +639,7 @@ DB 里约 149 条菜谱仍是 `needs_review`（调料未结构化）。建议节
 
 - **新菜入库**：用「⚡ AI 入库」自动生成结构 → 试做一次 → 好吃就编辑校准、不好吃就删
 - **存量待补**：每周空闲花 10 分钟编辑 1-2 道老菜（添 cuisine / pairing / 拆 active+idle time）
-- **营养缺口**：菜谱库列表点「🗄️ 食材营养库」→ 看缺数据的食材 → CLI `python3.9 scripts/seed_nutrition_ai.py --ingredient XXX` 补
+- **营养缺口**：菜谱库列表点「🗄️ 食材营养库」→ 看缺数据的食材 → CLI `.venv/bin/python scripts/seed_nutrition_ai.py --ingredient XXX` 补
 
 ---
 
@@ -668,7 +668,7 @@ DB 里约 149 条菜谱仍是 `needs_review`（调料未结构化）。建议节
 预览面板可以手动编辑数值后入库。
 
 **其他途径**：
-1. **CLI 批量补**：`python3.9 scripts/seed_nutrition_ai.py --ingredient 冬瓜糖`（适合一次补几十个，会写入 `local_nutrition.json`）
+1. **CLI 批量补**：`.venv/bin/python scripts/seed_nutrition_ai.py --ingredient 冬瓜糖`（适合一次补几十个，会写入 `local_nutrition.json`）
 2. **手动加 `data/local_nutrition.json`**：四级降级的第二级，最直接但要懂 JSON 格式
 3. **UI 食材库表格直接改**：已有缓存 → 直接在 data_editor 改数值 → 保存（最快修小错）
 
@@ -700,9 +700,9 @@ data/
 1. 新机器装 Python 3.9 + 依赖：`pip3.9 install -r requirements.txt`
 2. `.env` 文件复制过去（含 GEMINI_API_KEY / USDA_API_KEY）
 3. `data/` 目录整个拷贝过去
-4. `python3.9 -m streamlit run app.py` 启动
+4. `.venv/bin/python -m streamlit run app.py` 启动
 
-如果迁移后 schema 旧了：`python3.9 db/init_db.py`（幂等，自动执行 migration step 1-14）
+如果迁移后 schema 旧了：`.venv/bin/python db/init_db.py`（幂等，自动执行 migration step 1-14）
 
 ### Q：Gemini 配额用完了怎么办
 
@@ -715,7 +715,7 @@ data/
 
 ### Q：语义搜索初始化失败 / 不出结果
 
-1. 首次使用需建索引：`python3.9 scripts/build_recipe_embeddings.py`，或菜谱库「🔍 语义搜索」expander 里点「初始化索引」按钮
+1. 首次使用需建索引：`.venv/bin/python scripts/build_recipe_embeddings.py`，或菜谱库「🔍 语义搜索」expander 里点「初始化索引」按钮
 2. 模型首次加载需下载 ~120MB（`paraphrase-multilingual-MiniLM-L12-v2`），断网会失败
 3. 索引持久化在 `data/chroma/`。删除该目录重建即可重置
 
