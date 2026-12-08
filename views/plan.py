@@ -1,5 +1,6 @@
 """Phase 5: 今日食谱规划 — 智能推荐 + 手动选菜 + Placeholder + 实时营养 + 库存扣减"""
 import json
+import os
 import re
 from datetime import datetime, timedelta
 from typing import Optional
@@ -35,6 +36,10 @@ _DEDUCTED     = "plan_deducted"      # list[str]
 _DEDUCTED_DAY = "plan_deducted_day"  # "YYYY-MM-DD" — resets the above on day rollover
 _CONFIRM_MSG  = "plan_confirm_msg"   # (level, text) — survives the post-confirm rerun
 _PH_DONE      = "plan_ph_done"       # signature of the placeholder set already logged
+# The last PDF generated this session: {"name", "bytes", "day"}. The file is
+# written and `open`ed on the server Mac; from any other device that window is
+# out of reach, so the bytes are kept for a download button (≈75 KB).
+_PDF          = "plan_pdf"
 
 # ── Category / method constants ───────────────────────────────
 _CATS_MEAT = ["纯蛋白", "半蛋白半素", "纯素"]
@@ -433,9 +438,16 @@ def _print_pdf(recipes_by_id: dict) -> None:
     # here too — from the very same numbers that went onto the paper — and not
     # only on 扣减, which doesn't always get clicked.
     nutrition_msg = _save_today_nutrition(rids, fd)
+    try:
+        with open(path, "rb") as f:
+            st.session_state[_PDF] = {"name": os.path.basename(path), "bytes": f.read(),
+                                      "day": datetime.now().strftime("%Y-%m-%d")}
+    except OSError:
+        st.session_state.pop(_PDF, None)
     open_pdf(path)
     (st.warning if "⚠️" in nutrition_msg else st.success)(
-        f"🐾 菜单已经印好啦，正在为你打开：`{path}`{nutrition_msg}")
+        f"🐾 菜单已经印好啦：`{path}`（在家里那台 Mac 上已自动打开；"
+        f"在别的设备上点「⬇️ 下载 PDF」）{nutrition_msg}")
 
 
 def _print_control_center() -> None:
@@ -506,6 +518,11 @@ def _section_menu(recipes_by_id: dict) -> None:
         if btn_col.button("🖨️ 打印今日菜单", width="stretch",
                           help="生成 PDF 的同时把今天的营养记录存进 📊 历史"):
             _print_pdf(recipes_by_id)
+        pdf = st.session_state.get(_PDF)
+        if pdf and pdf.get("day") == datetime.now().strftime("%Y-%m-%d"):
+            btn_col.download_button("⬇️ 下载 PDF", data=pdf["bytes"], file_name=pdf["name"],
+                                    mime="application/pdf", width="stretch",
+                                    help="PDF 是在家里那台 Mac 上生成的；在别的电脑或手机上用这个拿到它")
 
     if rids:
         _print_control_center()
