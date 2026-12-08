@@ -271,55 +271,44 @@ def _list_view(items: list, all_ings: dict, avail: set) -> None:
     for w in items_sorted:
         is_custom = not w.get("recipe_id")
         recipe = None if is_custom else get_recipe(w["recipe_id"])
+
+        # Title + availability badge (custom not-yet-in-library dish, deleted
+        # recipe, or a real one checked against stock).
+        if is_custom:
+            title, missing = f"✏️ **{w.get('custom_name') or '未命名'}**", []
+            badge = ":gray[✏️ 自定义]"
+        elif not recipe:
+            title, missing = f"~~_菜谱已被删除_~~  `{w['recipe_id'][:8]}`", []
+            badge = ":gray[—]"
+        else:
+            missing = _missing_ingredients(w["recipe_id"], all_ings, avail)
+            title = f"⭐ **{recipe['name']}**"
+            badge = ":green[🟢 可做]" if not missing else f":red[🔴 缺 {len(missing)} 项]"
+
+        td = w.get("target_date")
+        if not td:
+            when = ":gray[📅 无日期]"
+        elif td < today_iso:
+            when = f"📅 :red[~~{td}~~] _已过_"
+        elif td == today_iso:
+            when = "📅 :orange[**今天**]"
+        else:
+            when = f"📅 {td}"
+
         with st.container(border=True):
-            c1, c2, c3, c4 = st.columns([3.5, 2, 1.2, 0.7])
-
-            # Recipe display (custom not-yet-in-library dish, or deleted recipe)
-            if is_custom:
-                c1.markdown(f"✏️ **{w.get('custom_name') or '未命名'}**")
-                if w.get("notes"):
-                    c1.caption(f"💬 {w['notes']}")
-                missing = []
-            elif not recipe:
-                c1.markdown(f"~~_菜谱已被删除_~~  `{w['recipe_id'][:8]}`")
-                missing = []
-            else:
-                missing = _missing_ingredients(w["recipe_id"], all_ings, avail)
-                star = "⭐"
-                c1.markdown(f"{star} **{recipe['name']}**")
-                if w.get("notes"):
-                    c1.caption(f"💬 {w['notes']}")
-
-            # Date + age
-            td = w.get("target_date")
-            if td:
-                if td < today_iso:
-                    c2.markdown(f"📅 :red[~~{td}~~]  _已过_")
-                elif td == today_iso:
-                    c2.markdown(f"📅 :orange[**今天**]")
-                else:
-                    c2.markdown(f"📅 {td}")
-            else:
-                c2.caption("📅 _无日期_")
-
-            # Availability badge
-            if is_custom:
-                c3.caption("✏️ 自定义")
-            elif not recipe:
-                c3.caption("—")
-            elif not missing:
-                c3.success("🟢 可做")
-            else:
-                c3.error(f"🔴 缺 {len(missing)} 项")
-
-            # Action: remove
-            if c4.button("✕", key=f"wish_del_{w['id']}", help="从清单移除"):
-                _save([x for x in _load() if x["id"] != w["id"]])
-                st.rerun()
-
-            # Show missing list (collapsible)
+            # One flex row (name left, ✕ flush right), same as the picker above.
+            # st.columns stacks into separate lines on phones; this doesn't.
+            with st.container(horizontal=True, horizontal_alignment="distribute"):
+                st.markdown(title)
+                if st.button("✕", key=f"wish_del_{w['id']}", help="从清单移除"):
+                    _save([x for x in _load() if x["id"] != w["id"]])
+                    st.rerun()
+            meta = f"{when}　·　{badge}"
+            if w.get("notes"):
+                meta += f"　·　💬 {w['notes']}"
+            st.caption(meta)
             if missing:
-                st.caption(f"   缺料：{'、'.join(missing)}")
+                st.caption(f"缺料：{'、'.join(missing)}")
 
 
 def _summary_metrics(items: list, all_ings: dict, avail: set) -> None:
