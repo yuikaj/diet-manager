@@ -2003,11 +2003,14 @@ def _day_detail(log: dict) -> None:
     saved = float(stored.get(key) or 0)
     st.caption(f"逐食材合计 **{total:.1f} {unit}**　·　保存时记录的是 **{saved:.1f} {unit}**")
     if saved and abs(total - saved) / max(saved, 1e-9) > 0.05:
-        st.caption(
-            "　⚠️ 两者不一致。明细是用**现在**的食材营养库重算的，"
-            "而记录里存的是当天保存那一刻的值——中间补过或修正过食材数据就会差。"
-            "另外「临时加菜」只在记录里留下了名字、没留克重，无法还原。"
-        )
+        why = ("　⚠️ 两者不一致。明细是用**现在**的食材营养库重算的，"
+               "而记录里存的是当天保存那一刻的值——中间补过或修正过食材数据就会差。")
+        # Only records from before 临时加菜/外食 were stored with their grams
+        # (the blob then had no addon_ings key) lose those meals on replay.
+        # Newer records rebuild in full, so don't blame them for the gap.
+        if "addon_ings" not in json.loads(log.get("dinner_placeholder") or "{}"):
+            why += "另外这是早期格式的记录，「临时加菜 / 外食」只留了名字、没留克重，无法还原。"
+        st.caption(why)
     if uncovered:
         tot_fat = sum(f for _, _, f in uncovered)
         st.caption(f"　⚠️ 另有 {len(uncovered)} 种食材含脂肪共 {tot_fat:.1f} g 但没有细分数据，"
