@@ -152,7 +152,15 @@ def _prefill_form(rid: str) -> None:
     if not recipe:
         _blank_form()
         return
+    _fill_form(recipe, ings)
 
+
+def _fill_form(recipe: dict, ings: list) -> None:
+    """Load a recipe dict + ingredient list into the form's session keys.
+
+    Works for a saved recipe (via _prefill_form) and for the not-yet-saved
+    output of the AI parser, which has the same shape minus url/tags/notes.
+    """
     cat = recipe.get("category", [])
     st.session_state.update({
         "rf_name":       recipe["name"],
@@ -417,7 +425,8 @@ def _view_ai_onboard() -> None:
         ings   = st.session_state["ai_ob_ings"]
 
         st.subheader("② 确认解析结果")
-        st.caption("如有明显错误可返回修改原文重新解析；细节可入库后在编辑页调整。")
+        st.caption("克重、分类、步骤有出入的话，「✏️ 先编辑再入库」会把解析结果装进编辑表单，"
+                   "改完保存即入库；解析整体跑偏就「← 重新输入」。")
 
         c1, c2, c3 = st.columns(3)
         c1.metric("菜名", recipe.get("name", "—"))
@@ -458,12 +467,21 @@ def _view_ai_onboard() -> None:
                     st.caption(f"{j}. {s}")
 
         st.divider()
-        bc1, bc2 = st.columns(2)
-        if bc2.button("✅ 确认入库", type="primary", width="stretch"):
+        bc1, bc2, bc3 = st.columns(3)
+        if bc3.button("✅ 确认入库", type="primary", width="stretch"):
             rid = create_recipe(recipe, ings)
             invalidate_recipes_cache()
             st.session_state["ai_ob_rid"] = rid
             _try_index(get_recipe(rid), get_ingredients(rid))
+            st.rerun()
+        # Fixing the parse used to mean: save it wrong, open the editor, fix it,
+        # save again. Now the parsed result goes straight into the form; saving
+        # there creates the recipe and returns to step ③ (rf_from_ai).
+        if bc2.button("✏️ 先编辑再入库", width="stretch",
+                      help="把解析结果装进编辑表单，改完保存即入库，之后照常进入营养录入"):
+            _goto_form("add")
+            _fill_form(recipe, ings)
+            st.session_state["rf_from_ai"] = True
             st.rerun()
         if bc1.button("← 重新输入", width="stretch"):
             for k in ("ai_ob_recipe", "ai_ob_ings", "ai_ob_raw"):
@@ -487,7 +505,7 @@ def _view_ai_onboard() -> None:
         if missing:
             st.warning(
                 f"⚠️ {len(missing)} 种食材未找到数据：**{', '.join(missing)}**\n\n"
-                "→ 可运行 `python3.9 scripts/seed_nutrition_ai.py "
+                "→ 可运行 `.venv/bin/python scripts/seed_nutrition_ai.py "
                 + " ".join(f'--ingredient {n}' for n in missing[:3])
                 + ("…`" if len(missing) > 3 else "`")
                 + " 补充"
@@ -761,14 +779,21 @@ def _view_form() -> None:
     mode = st.session_state.get("rmode", "add")
     rid  = st.session_state.get("rid")
 
+    from_ai = bool(st.session_state.get("rf_from_ai"))   # came from ⚡ AI 入库 step ②
+
     bk, th = st.columns([1, 6])
     if bk.button("← 返回"):
         if mode == "edit" and rid:
             _goto_detail(rid)
+        elif from_ai:
+            # Back to the parse preview, which is still in session state.
+            _clear_form_state()
+            st.session_state["rv"] = "ai_onboard"
         else:
             _goto_list()
         st.rerun()
-    th.subheader("✏️ 编辑菜谱" if mode == "edit" else "➕ 新增菜谱")
+    th.subheader("✏️ 编辑菜谱" if mode == "edit"
+                 else ("⚡ AI 解析结果 · 改完保存即入库" if from_ai else "➕ 新增菜谱"))
 
     st.divider()
 
@@ -974,7 +999,13 @@ def _view_form() -> None:
             invalidate_recipes_cache()
             recipe_data["id"] = new_id
             _try_index(recipe_data, ingredient_list)
-            _goto_detail(new_id)
+            if st.session_state.get("rf_from_ai"):
+                # Rejoin the AI flow at step ③ so the nutrition seed still runs.
+                _clear_form_state()
+                st.session_state["ai_ob_rid"] = new_id
+                st.session_state["rv"] = "ai_onboard"
+            else:
+                _goto_detail(new_id)
         st.rerun()
 
 
