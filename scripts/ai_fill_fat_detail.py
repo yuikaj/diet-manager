@@ -11,8 +11,8 @@ USDA 那条路（backfill_fat_detail.py）只能覆盖 37 条带真实 FDC ID �
 写 0 会让它被当成「确实不含饱和脂肪」，从而虚报覆盖率。
 
 用法：
-    python3.9 scripts/ai_fill_fat_detail.py --top 46      # 覆盖 80% 脂肪摄入
-    python3.9 scripts/ai_fill_fat_detail.py --top 10 --dry-run
+    .venv/bin/python scripts/ai_fill_fat_detail.py --top 46      # 覆盖 80% 脂肪摄入
+    .venv/bin/python scripts/ai_fill_fat_detail.py --top 10 --dry-run
 """
 import argparse
 import json

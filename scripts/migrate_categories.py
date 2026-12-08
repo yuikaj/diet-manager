@@ -13,7 +13,7 @@ Classification rules (from non-condiment ingredient analysis):
 Form tags (汤, 凉拌, 主食) are preserved unchanged.
 
 Usage:
-    python3.9 scripts/migrate_categories.py
+    .venv/bin/python scripts/migrate_categories.py
 """
 import json
 import sys

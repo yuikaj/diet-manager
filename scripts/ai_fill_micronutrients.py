@@ -19,9 +19,9 @@ prompt 早期版本把两者都归为 null（"该食材本身不含此营养素�
 缺口最大的那一项。UI 靠这个区分"确实没吃到"和"没有数据"。
 
 用法：
-    python3.9 scripts/ai_fill_micronutrients.py --nutrient vita --top 40
-    python3.9 scripts/ai_fill_micronutrients.py --nutrient vitd,vita,magnesium,zinc --top 60
-    python3.9 scripts/ai_fill_micronutrients.py --nutrient vita --top 10 --dry-run
+    .venv/bin/python scripts/ai_fill_micronutrients.py --nutrient vita --top 40
+    .venv/bin/python scripts/ai_fill_micronutrients.py --nutrient vitd,vita,magnesium,zinc --top 60
+    .venv/bin/python scripts/ai_fill_micronutrients.py --nutrient vita --top 10 --dry-run
 """
 import argparse
 import json

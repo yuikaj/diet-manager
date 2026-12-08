@@ -531,6 +531,36 @@ fd），纸上的营养块和记录不可能不一致。写入逻辑收进
 取 DB 快照，`open_pdf`/`generate_daily_menu_pdf` 打桩），八个页面全部渲染无异常；
 ± 一次后同一轮里行文案和 metric 都已是新值；打印一次 `daily_logs` 出现当天、再打印提示覆盖。
 
+### 48. 用量框显示小数、AI 入库先编辑、PDF 可下载（2026-12-08）
+
+**a. 菜谱表单的「用量」框曾把一切显示成整克。** 用户问"食谱单位最小是 1 g？会不会让钠不准"。
+查下来：`ingredients.amount` 是 REAL，AI 入库早就写进过 1.25 g（¼ 茶匙盐）这类小数（2323 行里
+263 行是小数）；1 g 的感觉来自 `_ingredient_slot` 的 `format="%.0f"` + `step=10.0`——手打 1.25
+其实按 1.25 存，但框里显示 1，± 一下跳 10 g。量级：盐 38758 mg 钠/100 g，差 0.5 g = 一锅 194 mg、
+每人约 97 mg（约日上限 4%，再乘调料摄入比例）；酱油类 0.5 g 只差 28 mg，可忽略。**更大的钠误差源**
+是 18 行 0 g 的食材（15 行调料：葱姜蒜/虾皮/辣油…）、营养库没收录按 0 计的食材、以及每道菜
+`condiment_ratio` 的估计。现在 `format="%g"`（150 / 1.25 / 0.5 原样显示），步进按「调料」勾选决定
+（0.5 g / 10 g）。
+
+⚠️ **步进一变 Streamlit 就当成新控件，新控件不会接手同 key 的旧值**——实测勾上「调料」那一行的
+用量直接归 0。修法是在建控件前 `st.session_state[k] = st.session_state[k]` 重赋一次（官方文档
+里"保住 keyed widget 状态"的那招）。`tests` 没覆盖 UI，这条靠 AppTest 冒烟脚本验证（见下）。
+
+**b. ⚡ AI 入库可以先编辑再入库。** 原来解析错了只能"先错着入库 → 打开编辑 → 改 → 再保存"。
+第 ② 步新增「✏️ 先编辑再入库」：`_prefill_form(rid)` 拆成 取数 + `_fill_form(recipe, ings)`，
+解析结果直接装进普通编辑表单（`rf_from_ai=True` 标记）；表单保存走 create，然后**回到 AI 流程
+第 ③ 步**（营养查询照常），「← 返回」回到解析预览（`ai_ob_*` 还在 session 里）。
+
+**c. PDF 跟着服务器走的问题。** `generate_daily_menu_pdf` 写到**运行 app 的那台 Mac** 的
+`~/Downloads`，`open_pdf` 也在那台机器上打开；用户有两台电脑，在另一台上点打印只会让家里的
+iMac 弹出 Preview。现在打印后把文件字节存进 `st.session_state["plan_pdf"]`（≈75 KB，带日期），
+打印按钮下方当天都显示「⬇️ 下载 PDF」。服务器端的 `open` 保留（在 iMac 本机用时方便），
+在别的设备上点打印会多弹一个无人看的窗口，暂不处理。
+
+验证：`AppTest` 跑在 scratchpad 副本上——预览 → 先编辑 → 表单预填 1.25 g、调料步进 0.5 / 主料 10 →
+改成 2.5 保存 → 回到第 ③ 步且库里是 2.5；编辑页勾「调料」后用量保留；打印后出现下载按钮且字节
+以 `%PDF` 开头、rerun 后仍在。
+
 ### 34. 库存「每份克重」从无入口到逐项可设（2026-08）
 
 `portion_weight_g` 存在已久，但**没有任何 UI 能改它**，值完全取决于是哪条代码路径创建的条目：
@@ -1152,7 +1182,7 @@ Gemini 开始往里写值，`plan.py`/`tonight.py` 的双重打折让钠算错 1
 | `utils/pdf_generator.py` | reportlab PDF 生成，PingFang 中文字体，餐厅菜单风格正面 |
 | `views/inventory.py` | 库存 UI，5分类标签页，购物模式，份数（直接键入）/常备布尔混合双模式，顶部 `_quick_find` 搜索并就地添加（见第 45 条） |
 | `db/inventory.py` | 库存 CRUD，含 `portion_weight_g`、`is_frozen`、`is_perishable` 字段 |
-| `views/recipes.py` | 菜谱库 UI，含 AI 入库（`_view_ai_onboard`）、语义搜索、CRUD 表单 |
+| `views/recipes.py` | 菜谱库 UI，含 AI 入库（`_view_ai_onboard`，可先编辑再入库）、语义搜索、CRUD 表单（用量框 `%g`，见第 48 条） |
 | `views/plan.py` | 今日规划 UI，含「仅显示可做的菜」库存过滤 toggle（默认开启）、确认扣减后菜单保留 + 发布与扣减合并为一个按钮（见第 20 条）；打印和确认都经 `_save_today_nutrition` 写当日营养记录（见第 47 条） |
 | `views/tonight.py` | 「🍽️ 今夜のおすすめ」只读家人视图（默认首页），读取 `views/plan.py` 手动发布的 `today_menu` |
 | `views/wishlist.py` | 食愿之书 UI，暂存区+浏览列表选菜（非 multiselect），支持未入库的自定义心愿 |

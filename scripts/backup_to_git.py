@@ -10,7 +10,7 @@ Streamlit 常驻进程开着连接，直接 dump 活动库可能读到撕裂的�
 
 恢复方法见数据仓库里的 README。
 
-用法：python3.9 scripts/backup_to_git.py
+用法：.venv/bin/python scripts/backup_to_git.py
 由 launchd（com.dietmanager.gitbackup.plist）每天自动触发。
 """
 import shutil

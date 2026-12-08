@@ -6,17 +6,17 @@ ask Gemini (with Google Search grounding) for per-100g nutrition facts →
 write results to data/local_nutrition.json.
 
 Usage:
-    python3.9 scripts/seed_nutrition_ai.py                          # all recipes
-    python3.9 scripts/seed_nutrition_ai.py --recipe 红烧肉          # recipe by name (substring match)
-    python3.9 scripts/seed_nutrition_ai.py --recipe <uuid>          # recipe by ID
-    python3.9 scripts/seed_nutrition_ai.py --ingredient 草莓        # one specific ingredient
-    python3.9 scripts/seed_nutrition_ai.py --ingredient 草莓 --ingredient 蓝莓  # multiple
-    python3.9 scripts/seed_nutrition_ai.py --force                  # re-query cached items too
-    python3.9 scripts/seed_nutrition_ai.py --dry-run                # list missing, don't query
-    python3.9 scripts/seed_nutrition_ai.py --condiments             # include condiments
-    python3.9 scripts/seed_nutrition_ai.py --clear-cache            # also invalidate DB cache for updated items
-    python3.9 scripts/seed_nutrition_ai.py --manual-update 草莓 --data "每份100g含热量32千卡..."
-    python3.9 scripts/seed_nutrition_ai.py --manual-update 草莓 --data "$(pbpaste)" --clear-cache
+    .venv/bin/python scripts/seed_nutrition_ai.py                          # all recipes
+    .venv/bin/python scripts/seed_nutrition_ai.py --recipe 红烧肉          # recipe by name (substring match)
+    .venv/bin/python scripts/seed_nutrition_ai.py --recipe <uuid>          # recipe by ID
+    .venv/bin/python scripts/seed_nutrition_ai.py --ingredient 草莓        # one specific ingredient
+    .venv/bin/python scripts/seed_nutrition_ai.py --ingredient 草莓 --ingredient 蓝莓  # multiple
+    .venv/bin/python scripts/seed_nutrition_ai.py --force                  # re-query cached items too
+    .venv/bin/python scripts/seed_nutrition_ai.py --dry-run                # list missing, don't query
+    .venv/bin/python scripts/seed_nutrition_ai.py --condiments             # include condiments
+    .venv/bin/python scripts/seed_nutrition_ai.py --clear-cache            # also invalidate DB cache for updated items
+    .venv/bin/python scripts/seed_nutrition_ai.py --manual-update 草莓 --data "每份100g含热量32千卡..."
+    .venv/bin/python scripts/seed_nutrition_ai.py --manual-update 草莓 --data "$(pbpaste)" --clear-cache
 
 Notes:
   - Grounding requires google-genai >= 1.0; incompatible with response_mime_type=json.

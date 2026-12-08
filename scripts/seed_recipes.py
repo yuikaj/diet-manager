@@ -3,7 +3,7 @@ Seed 30 mock Chinese recipes into the DB.
 Also sets demo inventory quantities (only if currently 0, so user data is not overwritten).
 
 Usage:
-    python3.9 scripts/seed_recipes.py
+    .venv/bin/python scripts/seed_recipes.py
 """
 import json
 import sys

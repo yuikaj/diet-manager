@@ -8,9 +8,9 @@ migration step 15 加了三个字段，但存量的 660+ 条缓存是空的。�
 否则界面上会对着几百条没数据的食材信誓旦旦地显示 0。
 
 用法：
-    python3.9 scripts/backfill_fat_detail.py            # 全量（跳过已有数据的）
-    python3.9 scripts/backfill_fat_detail.py --limit 20 # 先小批量试
-    python3.9 scripts/backfill_fat_detail.py --dry-run
+    .venv/bin/python scripts/backfill_fat_detail.py            # 全量（跳过已有数据的）
+    .venv/bin/python scripts/backfill_fat_detail.py --limit 20 # 先小批量试
+    .venv/bin/python scripts/backfill_fat_detail.py --dry-run
 """
 import argparse
 import sys

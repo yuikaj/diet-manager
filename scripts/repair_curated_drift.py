@@ -15,8 +15,8 @@ it was corrected away from.
 Going forward `views/nutrition._mirror_to_local()` writes both tiers on every
 manual edit, so this class of drift can't reopen. Safe to re-run; idempotent.
 
-    python3.9 scripts/repair_curated_drift.py --dry-run
-    python3.9 scripts/repair_curated_drift.py
+    .venv/bin/python scripts/repair_curated_drift.py --dry-run
+    .venv/bin/python scripts/repair_curated_drift.py
 """
 import argparse
 import sys

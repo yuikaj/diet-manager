@@ -32,8 +32,8 @@ cold one: when a new ingredient shows up, who resolves it?
 
 Read-only. Safe to re-run.
 
-    python3.9 scripts/tier_attribution.py
-    python3.9 scripts/tier_attribution.py --json
+    .venv/bin/python scripts/tier_attribution.py
+    .venv/bin/python scripts/tier_attribution.py --json
 """
 import argparse
 import json

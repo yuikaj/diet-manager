@@ -12,8 +12,8 @@ tier-1 缓存。因为 tier-1 会 shadow tier-2，这个丢失是永久的——
 不能被 JSON 里的旧值盖掉。
 
 用法：
-    python3.9 scripts/repair_local_cache_micros.py --dry-run
-    python3.9 scripts/repair_local_cache_micros.py
+    .venv/bin/python scripts/repair_local_cache_micros.py --dry-run
+    .venv/bin/python scripts/repair_local_cache_micros.py
 """
 import argparse
 import json

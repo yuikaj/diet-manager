@@ -19,7 +19,7 @@ data/diet.db, the nutrition cache, or the USDA/Gemini APIs. A test that writes t
 the production cache would be the exact class of silent corruption being guarded
 against.
 
-    python3.9 -m unittest discover -s tests -v
+    .venv/bin/python -m unittest discover -s tests -v
 """
 import sys
 import unittest

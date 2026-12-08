@@ -8,7 +8,7 @@ Streamlit 常驻进程正开着连接，已提交的事务可能还在 diet.db-w
 直接 copy 只会拿到主文件，得到的副本可能缺数据甚至不一致——而且是静默的，
 等到真要恢复才会发现。backup API 会自己处理加锁和 WAL，产出的是一致快照。
 
-用法：python3.9 scripts/backup_to_icloud.py
+用法：.venv/bin/python scripts/backup_to_icloud.py
 配合 launchd（见 com.dietmanager.backup.plist）每天自动跑一次。
 """
 import shutil

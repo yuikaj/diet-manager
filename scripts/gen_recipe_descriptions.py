@@ -5,10 +5,10 @@ Use Gemini to bulk-generate en_name / en_desc / zh_desc for recipes.
 Results are written directly to the recipes DB table.
 
 Usage:
-    python3.9 scripts/gen_recipe_descriptions.py              # all recipes missing en_name
-    python3.9 scripts/gen_recipe_descriptions.py --force      # re-generate even if filled
-    python3.9 scripts/gen_recipe_descriptions.py --recipe 红烧肉   # single recipe (name match)
-    python3.9 scripts/gen_recipe_descriptions.py --dry-run    # list targets, don't call API
+    .venv/bin/python scripts/gen_recipe_descriptions.py              # all recipes missing en_name
+    .venv/bin/python scripts/gen_recipe_descriptions.py --force      # re-generate even if filled
+    .venv/bin/python scripts/gen_recipe_descriptions.py --recipe 红烧肉   # single recipe (name match)
+    .venv/bin/python scripts/gen_recipe_descriptions.py --dry-run    # list targets, don't call API
 
 Fields generated per recipe:
     en_name  — English menu name (4-8 words, elegant restaurant style)
