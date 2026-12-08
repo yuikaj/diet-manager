@@ -158,17 +158,6 @@ def _render_portion_item(item: dict, shopping_mode: bool, step_qty: int = 1,
                 st.rerun()
     else:
         c1, c2 = st.columns(_QTY_COLS_NORMAL)
-        portion_g = float(item.get("portion_weight_g") or 0)
-        grams = int(qty * portion_g)
-        bar   = _portion_bar(qty)
-        # No leading dot — the group header already conveys status. Except for a
-        # pinned row that has outgrown its group: show where it will settle.
-        actual = _status_key(item)
-        moved = (f"　:gray[→ {_GROUP_EMOJI[actual]}]"
-                 if group_key and actual != group_key else "")
-        c1.markdown(
-            f"{name}　`{bar}`　**{qty:.0f} 份**　_≈ {grams} g_{moved}"
-        )
 
         # The DB value is part of the widget key on purpose. Streamlit drops
         # `value=` once a key exists, so with a fixed key this widget would keep
@@ -189,7 +178,23 @@ def _render_portion_item(item: dict, shopping_mode: bool, step_qty: int = 1,
             if group_key:
                 _pin_row(item["id"], group_key)
             set_quantity(item["id"], new_qty)
-            st.rerun()
+            # No st.rerun() here. The ± click already cost one full run; a
+            # second one re-rendered 36 rows just to refresh this line and the
+            # top metrics. Instead the row is drawn from new_qty below, and
+            # show() fills the metrics after the tabs from a fresh read. Next
+            # run the key above re-mints from the DB value anyway.
+
+        portion_g = float(item.get("portion_weight_g") or 0)
+        grams = int(new_qty * portion_g)
+        bar   = _portion_bar(new_qty)
+        # No leading dot — the group header already conveys status. Except for a
+        # pinned row that has outgrown its group: show where it will settle.
+        actual = _status_key({**item, "quantity": new_qty})
+        moved = (f"　:gray[→ {_GROUP_EMOJI[actual]}]"
+                 if group_key and actual != group_key else "")
+        c1.markdown(
+            f"{name}　`{bar}`　**{new_qty:.0f} 份**　_≈ {grams} g_{moved}"
+        )
 
 
 def _qty_headers(shopping_mode: bool) -> None:
@@ -322,7 +327,9 @@ def _add_mixed_form(category: str) -> None:
             is_perishable = col1.checkbox("易坏 🔴")
             is_frozen = col2.checkbox("冷冻")
             qc1, qc2 = st.columns(2)
-            init_qty = qc1.number_input("初始份数", min_value=0, value=0, step=1)
+            # 1, not 0: you add an item because you just bought it. At 0 it
+            # landed in 已用完 and needed one more click to become real stock.
+            init_qty = qc1.number_input("初始份数", min_value=0, value=1, step=1)
             # Was missing entirely, so every hand-added item silently took the
             # db-layer default of 200g regardless of category — 35 of 36 叶菜 rows
             # ended up at 200g while the page's 天数 estimate assumed 500g.
@@ -663,21 +670,32 @@ def _ai_inventory_expander() -> None:
 
 # ─── Entry point ──────────────────────────────────────────────
 
-def show() -> None:
-    st.title("📦 库存管理")
-    _expire_pins()
-    data = get_all_inventory()
-    raw_leafy = data.get("leafy_veg", [])
-    # Groups handle priority; only alpha-sort within so each group is readable
-    leafy_qty = sorted([x for x in raw_leafy if x.get("item_type") == "quantity"], key=lambda x: x["name"])
-    leafy_bool = sorted([x for x in raw_leafy if x.get("item_type") == "boolean"], key=lambda x: (not x.get("in_stock"), x["name"]))
-    raw_protein = data.get("protein", [])
-    prot_qty = sorted([x for x in raw_protein if x.get("item_type") == "quantity"], key=lambda x: x["name"])
-    prot_bool = sorted([x for x in raw_protein if x.get("item_type") == "boolean"], key=lambda x: (not x.get("in_stock"), x["name"]))
-    dry = sorted(data.get("dry_goods", []), key=lambda x: (not x.get("in_stock"), x["name"]))
-    seasoning = sorted(data.get("seasoning", []), key=lambda x: (not x.get("in_stock"), x["name"]))
-    other = sorted(data.get("other", []), key=lambda x: (not x.get("in_stock"), x["name"]))
+def _split(data: dict) -> dict:
+    """Per-tab lists. Groups handle priority; only alpha-sort within so each
+    group is readable. Boolean lists put in-stock first."""
+    def _by_type(cat: str, kind: str) -> list:
+        rows = [x for x in data.get(cat, []) if x.get("item_type") == kind]
+        if kind == "quantity":
+            return sorted(rows, key=lambda x: x["name"])
+        return sorted(rows, key=lambda x: (not x.get("in_stock"), x["name"]))
 
+    def _bools(cat: str) -> list:
+        return sorted(data.get(cat, []), key=lambda x: (not x.get("in_stock"), x["name"]))
+
+    return {
+        "leafy_qty":  _by_type("leafy_veg", "quantity"),
+        "leafy_bool": _by_type("leafy_veg", "boolean"),
+        "prot_qty":   _by_type("protein", "quantity"),
+        "prot_bool":  _by_type("protein", "boolean"),
+        "dry":        _bools("dry_goods"),
+        "seasoning":  _bools("seasoning"),
+        "other":      _bools("other"),
+    }
+
+
+def _render_metrics(data: dict) -> None:
+    s = _split(data)
+    leafy_qty, prot_qty = s["leafy_qty"], s["prot_qty"]
     leafy_portions = sum(i.get("quantity") or 0 for i in leafy_qty)
     prot_portions = sum(i.get("quantity") or 0 for i in prot_qty)
 
@@ -691,8 +709,8 @@ def show() -> None:
     leafy_kg, prot_kg = _kg(leafy_qty), _kg(prot_qty)
     leafy_days, prot_days = int(leafy_kg / 1.0), int(prot_kg / 0.6)
     urgent = [i for i in leafy_qty if i.get("is_perishable") and (i.get("quantity") or 0) > 0]
-    urgent += [i for i in leafy_bool if i.get("is_perishable") and i.get("in_stock")]
-    all_bools = leafy_bool + prot_bool + seasoning + dry + other
+    urgent += [i for i in s["leafy_bool"] if i.get("is_perishable") and i.get("in_stock")]
+    all_bools = s["leafy_bool"] + s["prot_bool"] + s["seasoning"] + s["dry"] + s["other"]
     bool_in, bool_tot = sum(1 for i in all_bools if i.get("in_stock")), len(all_bools)
 
     c1, c2, c3, c4 = st.columns(4)
@@ -700,6 +718,22 @@ def show() -> None:
     c2.metric("蛋白冷库", f"{prot_portions:.0f} 份", delta=f"约 {prot_days} 天份", delta_color="off")
     c3.metric("常备/干货", f"{bool_in} / {bool_tot} 有货")
     c4.metric("🔴 易坏优先", f"{len(urgent)} 种", delta="需优先" if urgent else None, delta_color="inverse")
+
+
+def show() -> None:
+    st.title("📦 库存管理")
+    _expire_pins()
+    data = get_all_inventory()
+    s = _split(data)
+    leafy_qty, leafy_bool = s["leafy_qty"], s["leafy_bool"]
+    prot_qty, prot_bool   = s["prot_qty"], s["prot_bool"]
+    dry, seasoning, other = s["dry"], s["seasoning"], s["other"]
+
+    # Reserved here, filled after the tabs: a ± on a row writes the DB mid-run
+    # without a rerun (see _render_portion_item), so the totals are computed
+    # from a read taken once every tab has rendered. That read is the cached
+    # one unless something was written, in which case the write cleared it.
+    metrics_slot = st.container()
 
     _quick_find(data)
     _ai_inventory_expander()
@@ -712,3 +746,6 @@ def show() -> None:
     with tab3: _tab_seasoning(seasoning)
     with tab4: _tab_dry(dry)
     with tab5: _tab_other(other)
+
+    with metrics_slot:
+        _render_metrics(get_all_inventory())
