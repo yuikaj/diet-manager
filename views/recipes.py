@@ -211,11 +211,23 @@ def _ingredient_slot(sid: str) -> None:
         placeholder="食材名称",
         label_visibility="collapsed",
     )
+    # Condiments are dosed in fractions of a gram — ¼ tsp of salt is 1.25 g and
+    # carries ~480 mg of sodium — so the box shows what is actually stored
+    # ("%g": 150, 1.25, 0.5) instead of rounding it to a whole gram on screen,
+    # and steps by 0.5 g for 调料, 10 g for 主料. The checkbox is read from the
+    # previous run; it only picks the step size, never the saved value.
+    is_cond = bool(st.session_state.get(f"ing_{sid}_cond", False))
+    # A different step makes Streamlit mint a new widget, and a new widget does
+    # not pick up the old one's value even under the same key (ticking 调料 on a
+    # row reset its amount to 0). Re-assigning the key before the widget is
+    # built is the documented way to carry a keyed value into a new widget.
+    if f"ing_{sid}_amt" in st.session_state:
+        st.session_state[f"ing_{sid}_amt"] = st.session_state[f"ing_{sid}_amt"]
     c2.number_input(
         "用量",
         min_value=0.0,
-        step=10.0,
-        format="%.0f",
+        step=0.5 if is_cond else 10.0,
+        format="%g",
         key=f"ing_{sid}_amt",
         label_visibility="collapsed",
     )
