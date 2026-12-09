@@ -561,6 +561,26 @@ iMac 弹出 Preview。现在打印后把文件字节存进 `st.session_state["pl
 改成 2.5 保存 → 回到第 ③ 步且库里是 2.5；编辑页勾「调料」后用量保留；打印后出现下载按钮且字节
 以 `%PDF` 开头、rerun 后仍在。
 
+### 49. 另一台电脑的只读审计（2026-12-08）落地情况
+
+另一台机器上的 Claude Code 在已登录 Chrome 里逐页看了线上站点并读了两个仓库，给了一份待办。
+逐条核实后的处置：
+
+| 审计项 | 核实 | 处置 |
+|---|---|---|
+| 库存「🗑️ 删除条目」一点就删 | 属实（`_delete_mixed_form` / `_delete_bool_form` 直接 `delete_item`） | ✕ 改为 `st.popover`，里面才是「🗑️ 确认删除」（`_delete_popover`，key 仍按 `item['id']`） |
+| 设置页显示服务器绝对路径 | 属实（`app.py` 的 `DB_PATH` caption 会把账户名打到屏幕上） | 显示 `DB_PATH.relative_to(DB_PATH.parents[1])` → `data/diet.db` |
+| 公开仓库里写死 `/Users/<name>/…` | 属实，仅 `scripts/seed_missing_inventory.py` 一处 | 改为 `Path(__file__).resolve().parents[1]`；全仓 `*.py` 已无绝对路径 |
+| 「⏰ 单菜上限」只影响推荐器，手选列表不按它过滤 | 属实 | 手选列表也按 `cook_time_min`（实操+等待，与 `recommend()` 同口径）过滤，并显示「已隐藏 N 道…调高上限即可见」 |
+| 备份失败无提醒 | 部分属实：`logs/backup.log` 有记录、双失败时退出码非 0，但没人会去看 | 任一目标失败时 `osascript display notification` 弹 macOS 横幅 |
+| `main` 停在 08-08、落后 21 个提交 | 属实。**线上跑的是工作目录里检出的分支**（launchd `WorkingDirectory` 指向仓库，HEAD = `fix/audit-2026-08-10`），不是 `main` | 未合并，等用户决定 |
+| Cloudflare 开 HSTS / 核对 Access policy | 后台操作，代码管不到 | 未动，由用户在 Cloudflare 后台处理 |
+| Vega `Infinite extent` 警告 ×4 | 极可能是 `views/nutrition.py` 历史 tab 里那个 `st.line_chart` 在隐藏 tab 中以 0 宽渲染；两条序列正好对应 4 条 extent 警告 | 不改；不影响显示 |
+| 重复菜谱「白灼西蓝花」/「白灼西兰花」、几条时长异常、四道缺荤素 | 属实（两条 id 分别为 `9e1e5e01…` / `27ad1fe8…`） | 数据问题，用户说暂不急，未动 |
+
+验证：AppTest 在副本上——删除项在确认前仍在、确认后消失；设置页 caption 不含 `/Users/`；
+插入一道 200 min 的菜，上限 90 时列表里没有且显示「已隐藏 41 道」，调到 300 后出现。
+
 ### 34. 库存「每份克重」从无入口到逐项可设（2026-08）
 
 `portion_weight_g` 存在已久，但**没有任何 UI 能改它**，值完全取决于是哪条代码路径创建的条目：
