@@ -67,6 +67,51 @@ def _parse_store_items(text: str) -> list:
     return result
 
 
+# ─── Public helpers (used by views.wishlist 「缺料 → 购物清单」) ──
+
+DEFAULT_STORE = "默认"
+
+
+def store_names() -> list:
+    """Store names in display order; [] when no store exists yet."""
+    return list(_load().keys())
+
+
+def add_items_to_store(store: str, names: list) -> tuple:
+    """Append `names` as one-line items to `store`'s list, skipping any whose
+    item name (the part before the note separator) is already there, compared
+    casefold. Creates the store when missing. Returns (added, skipped) counts.
+
+    The store's textarea version is bumped so an already-rendered widget on the
+    购物清单 page re-inits from the saved text instead of its stale copy.
+    """
+    data = _load()
+    text = data.get(store, "")
+    have = {n.casefold() for n, _ in _parse_store_items(text)}
+    added, skipped = [], 0
+    for raw in names:
+        name = (raw or "").strip()
+        if not name:
+            continue
+        key = name.casefold()
+        if key in have:
+            skipped += 1
+            continue
+        have.add(key)
+        added.append(name)
+    if added:
+        lines = [ln for ln in text.splitlines()]
+        while lines and not lines[-1].strip():
+            lines.pop()
+        data[store] = "\n".join(lines + added)
+        _save(data)
+        _bump_store_version(store)
+    elif store not in data:
+        data[store] = text
+        _save(data)
+    return len(added), skipped
+
+
 # ─── AI WeChat-style parser ───────────────────────────────────
 
 _AI_PROMPT = """你是购物清单整理助手。把以下自由文本拆分为「店名 → 食材列表」。

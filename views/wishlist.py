@@ -12,10 +12,14 @@ from utils.cache import (
     get_all_ingredients_grouped_cached as get_all_ingredients_grouped,
     get_all_inventory_cached as get_all_inventory,
 )
+# views.shopping only imports db.* at module level (views.inventory is a lazy,
+# in-function import there), so this cannot form a cycle.
+from views.shopping import DEFAULT_STORE, add_items_to_store, store_names
 
 _SETTINGS_KEY = "wishlist"
 _STAGE     = "wish_stage"      # list[str] — recipe IDs picked in the browse list, not yet saved
 _STAGE_MSG = "wish_stage_msg"  # (level, text) — survives the post-save st.rerun()
+_SHOP_MSG  = "wish_shop_msg"   # outcome of 「🛒 加入购物清单」, shown on the next run
 
 
 # ─── Persistence ──────────────────────────────────────────────
@@ -348,6 +352,18 @@ def _summary_metrics(items: list, all_ings: dict, avail: set) -> None:
         with st.expander(f"📋 缺料汇总（{len(missing_all)} 种）"):
             st.caption("把这些加入购物清单，下次采购顺手买齐：")
             st.code("、".join(sorted(missing_all)), language=None)
+            msg = st.session_state.pop(_SHOP_MSG, None)
+            if msg:
+                st.success(msg)
+            stores = store_names() or [DEFAULT_STORE]
+            c1, c2 = st.columns([2, 1])
+            store = c1.selectbox("加入哪家店", stores, key="wish_shop_store",
+                                 label_visibility="collapsed")
+            if c2.button("🛒 加入购物清单", key="wish_shop_add", width="stretch"):
+                added, skipped = add_items_to_store(store, sorted(missing_all))
+                tail = f"，跳过 {skipped} 项已有" if skipped else ""
+                st.session_state[_SHOP_MSG] = f"✅ 已加入「{store}」{added} 项{tail}"
+                st.rerun()
 
 
 # ─── Entry point ──────────────────────────────────────────────
