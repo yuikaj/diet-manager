@@ -1592,8 +1592,135 @@ def _do_compute_fullday() -> None:
     st.rerun()
 
 
+# ── 🗣️ 一句话记一天 ─────────────────────────────────────────
+# One spoken sentence (typed, or arriving as ?log=… from an iPhone shortcut)
+# → Gemini → prefilled 备餐控制台. It ONLY prefills the form; the user still
+# reviews and presses 计算 / 保存. Nothing here touches daily_logs.
+#
+# Widget-key discipline (CLAUDE.md 25): the fd_* keys are widgets rendered
+# further down this same tab, so a button handler must not assign to them
+# directly. The handler parks the result in a plain key (fd_pending_prefill)
+# and reruns; _apply_pending_prefill() then writes the values at the top of
+# the next run, before any fd_* widget exists, together with their _keep_
+# mirrors — otherwise the next page switch would restore the OLD mirror over
+# the prefill.
+_DAYLOG_TXT_KEY  = "fd_daylog_txt"
+_DAYLOG_FORM_DEFAULTS = {
+    "fd_bfst_skip": False, "fd_bfst_custom_txt": "",
+    "fd_lunch_skip": False, "fd_lunch_custom_txt": "",
+    "fd_fruits": ["苹果", "香蕉", "蓝莓"], "fd_fruit_g": 65,
+    "fd_dinner_addons_txt": "", "fd_dinner_solo_txt": "",
+    "fd_staple_choice": "🍚 白米饭",
+}
+
+
+def _current_fd_values() -> dict:
+    """What the form shows right now (widget value, else mirror, else default)."""
+    out = dict(_DAYLOG_FORM_DEFAULTS)
+    for k in _FD_KEYS:
+        if k in st.session_state:
+            out[k] = st.session_state[k]
+        elif f"_keep_{k}" in st.session_state:
+            out[k] = st.session_state[f"_keep_{k}"]
+    return out
+
+
+def _run_daylog_parse(text: str) -> None:
+    """Gemini → plan_prefill → park the result for the next run.
+
+    Errors are stored, not raised: the caller reruns right after, and an
+    st.error() drawn now would be thrown away with the rest of this run
+    (CLAUDE.md 33d)."""
+    from utils.day_parser import parse_day_text, plan_prefill
+    st.session_state.pop("fd_daylog_err", None)
+    try:
+        parsed = parse_day_text(text, get_fruits_list())
+        values, diff = plan_prefill(parsed, _current_fd_values())
+    except Exception as e:  # quota, bad JSON, missing key — all land here
+        st.session_state["fd_daylog_err"] = f"解析失败：{e}"
+        return
+    if not values and not diff:
+        st.session_state["fd_daylog_err"] = "没解析出任何餐次，换个说法再试一次？"
+        return
+    st.session_state["fd_pending_prefill"] = {"values": values, "diff": diff}
+
+
+def _apply_pending_prefill() -> None:
+    """Write a parked prefill into the fd_* keys AND their mirrors.
+    Must run after restore_fd_state() and before any fd_* widget renders."""
+    pend = st.session_state.pop("fd_pending_prefill", None)
+    if not pend:
+        return
+    for k, v in pend["values"].items():
+        if k not in _FD_KEYS:       # never let the parser invent keys
+            continue
+        st.session_state[k] = v
+        st.session_state[f"_keep_{k}"] = v
+    st.session_state["fd_daylog_diff"] = list(pend["diff"])
+
+
+def _handle_daylog_query_param() -> bool:
+    """?log=<text> from a phone shortcut: seed the text box and parse once.
+
+    Returns True when a parse was just triggered (caller reruns). The handled
+    text is remembered so a browser refresh — which re-sends the same URL
+    until Streamlit drops the param — doesn't re-parse and re-prefill over
+    the user's edits."""
+    log = st.query_params.get("log")
+    if not log or not log.strip():
+        return False
+    if st.session_state.get("fd_daylog_handled") == log:
+        st.query_params.pop("log", None)
+        return False
+    st.session_state["fd_daylog_handled"] = log
+    st.session_state[_DAYLOG_TXT_KEY] = log      # text_area not yet created this run
+    _run_daylog_parse(log)
+    st.query_params.pop("log", None)
+    return True
+
+
+def _daylog_expander() -> None:
+    has_state = ("fd_daylog_diff" in st.session_state
+                 or "fd_daylog_err" in st.session_state)
+    with st.expander("🗣️ 一句话记一天（说两句，自动预填下面的表单）", expanded=has_state):
+        st.caption("只预填、不保存：解析完请往下核对，再点「📊 计算」和「💾 保存」。"
+                   "外食的克重是按常见份量估的。")
+        st.text_area(
+            "今天吃了什么", key=_DAYLOG_TXT_KEY, height=90, label_visibility="collapsed",
+            placeholder=("今天早餐外食，吃了一个牛肉饼和一杯豆浆；午餐 default；"
+                         "水果是苹果和蓝莓；晚餐也是外食，一碗牛腩面。\n"
+                         "早餐 default，水果香蕉、苹果，晚餐按今日规划。"),
+        )
+        if st.button("🤖 解析并预填", key="fd_daylog_go", type="primary"):
+            txt = (st.session_state.get(_DAYLOG_TXT_KEY) or "").strip()
+            if not txt:
+                st.session_state["fd_daylog_err"] = "先说点什么再解析喵 🐾"
+            else:
+                st.session_state.pop("fd_daylog_diff", None)
+                with st.spinner("解析中…"):
+                    _run_daylog_parse(txt)
+            st.rerun()
+
+        if err := st.session_state.get("fd_daylog_err"):
+            st.error(err)
+            if st.button("✕ 关闭", key="fd_daylog_err_dismiss"):
+                st.session_state.pop("fd_daylog_err", None)
+                st.rerun()
+
+        if diff := st.session_state.get("fd_daylog_diff"):
+            st.success("✅ 已预填，改了这些（往下核对，不对就直接改表单）：")
+            st.markdown("\n".join(f"- {line}" for line in diff))
+            if st.button("✕ 知道了", key="fd_daylog_diff_dismiss"):
+                st.session_state.pop("fd_daylog_diff", None)
+                st.rerun()
+
+
 def _tab_fullday() -> None:
     restore_fd_state()   # values may have been GC'd while the user was on another page
+    if _handle_daylog_query_param():
+        st.rerun()
+    _apply_pending_prefill()   # before ANY fd_* widget below is created
+    _daylog_expander()
     st.caption("全日数据均为每人。早午餐可跳过或自定义，晚餐从今日规划导入（÷2 取每人份）。")
 
     # ── Breakfast ─────────────────────────────────────────────
