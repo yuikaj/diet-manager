@@ -1,5 +1,6 @@
 """🌌 食愿之书 — wishlist + 库存联动 + 推荐器软偏好."""
 import json
+import re
 import uuid
 from datetime import datetime, date
 
@@ -17,15 +18,86 @@ from utils.cache import (
 from views.shopping import DEFAULT_STORE, add_items_to_store, store_names
 
 _SETTINGS_KEY = "wishlist"
-_STAGE     = "wish_stage"      # list[str] — recipe IDs picked in the browse list, not yet saved
-_STAGE_MSG = "wish_stage_msg"  # (level, text) — survives the post-save st.rerun()
-_SHOP_MSG  = "wish_shop_msg"   # outcome of 「🛒 加入购物清单」, shown on the next run
+_STAGE       = "wish_stage"        # list[str] — recipe IDs picked in the browse list, not yet saved
+_STAGE_LINKS = "wish_stage_links"  # {custom name: url} — links riding along with staged custom wishes
+_STAGE_MSG   = "wish_stage_msg"    # (level, text) — survives the post-save st.rerun()
+_SHARE       = "wish_share"        # parsed ?wish= share text awaiting 「＋ 记下」 or 「✕ 忽略」
+_SHOP_MSG    = "wish_shop_msg"     # outcome of 「🛒 加入购物清单」, shown on the next run
+
+# Widget keys of the three custom-wish inputs. ?wish= prefills them by writing
+# session_state *before* the widgets are created (CLAUDE.md 第 25 条).
+_K_NAME, _K_LINK, _K_NOTES = "wish_custom_name", "wish_custom_link", "wish_notes"
+
+
+# ─── Share-text parsing (小红书 「一键收藏」) ───────────────────
+
+# A URL ends at whitespace, CJK text or Chinese punctuation — share texts often
+# glue "，复制本条信息" straight onto the link without a space.
+_URL_RE  = re.compile(r"https?://[^\s\u4e00-\u9fff，。！？、；：（）【】「」《》]+")
+# Everything from the app's own call-to-action onwards is boilerplate.
+_TAIL_RE = re.compile(
+    r"(?:复制后打开|复制本条信息|复制这条信息|复制此链接|复制链接|点击链接|"
+    r"打开\s*【?小红书】?|打开\s*[Aa][Pp][Pp]|查看笔记|查看精彩内容).*$", re.S)
+_CODE_RE = re.compile(r"😆\s*\w+\s*😆")                  # share-code token "😆 wsldSb9WZJm 😆"
+_SEP_RE  = re.compile(r"\s*[｜|丨]\s*")
+_BRAND_RE = re.compile(r"小红书(?:\s*-\s*你的生活(?:指南|兴趣社区))?")
+_NAME_MAX = 30
+
+
+def parse_share_text(text: str) -> dict:
+    """Split a 小红书 share text into {name, link, notes}.
+
+    The first http(s) URL becomes ``link``. Of the remaining text, the app's
+    call-to-action tail is dropped, a leading share counter and 【】 are removed,
+    and the part before the first ｜/|/丨 becomes ``name`` (whole text when there
+    is no separator, capped at 30 chars). Whatever is left goes to ``notes``.
+    Without a URL nothing is guessed: ``name`` is empty and the whole text is
+    the note, for the user to fill in.
+
+    >>> parse_share_text("日式炊饭｜超香的一锅出 http://xhslink.com/a/XXXX 复制后打开小红书")
+    {'name': '日式炊饭', 'link': 'http://xhslink.com/a/XXXX', 'notes': '超香的一锅出'}
+    >>> parse_share_text("46 【超简单的日式炊饭 - 小鱼厨房 | 小红书 - 你的生活兴趣社区】 😆 wsldSb9WZJm 😆 "
+    ...                  "http://xhslink.com/a/abc，复制本条信息，打开【小红书】App查看精彩内容！")
+    {'name': '超简单的日式炊饭 - 小鱼厨房', 'link': 'http://xhslink.com/a/abc', 'notes': None}
+    >>> parse_share_text("提拉米苏🍰\\n不用烤箱的版本\\nhttps://www.xiaohongshu.com/explore/65f?x=1\\n点击链接查看")
+    {'name': '提拉米苏🍰', 'link': 'https://www.xiaohongshu.com/explore/65f?x=1', 'notes': '不用烤箱的版本'}
+    >>> parse_share_text("周末想做个酸菜鱼")
+    {'name': '', 'link': None, 'notes': '周末想做个酸菜鱼'}
+    """
+    text = (text or "").strip()
+    m = _URL_RE.search(text)
+    link = m.group(0).rstrip(".,;:)") if m else None
+    rest = (text[:m.start()] + "\n" + text[m.end():]) if m else text
+    rest = _TAIL_RE.sub("", rest)
+    rest = _CODE_RE.sub(" ", rest)
+    rest = re.sub(r"^\s*\d+\s+", "", rest)        # leading share counter "46 "
+    rest = rest.strip()
+
+    if not link:
+        return {"name": "", "link": None, "notes": rest or None}
+
+    mb = re.search(r"【(.+?)】", rest, re.S)
+    if mb:
+        title, remainder = mb.group(1), rest[:mb.start()] + " " + rest[mb.end():]
+    else:
+        title, _, remainder = rest.partition("\n")
+    parts = _SEP_RE.split(title.strip(), maxsplit=1)
+    name = parts[0].strip()
+    extra = parts[1].strip() if len(parts) > 1 else ""
+    if len(name) > _NAME_MAX:
+        name, extra = name[:_NAME_MAX], name[_NAME_MAX:] + " " + extra
+
+    notes = " ".join(x for x in (extra, remainder) if x)
+    notes = _BRAND_RE.sub("", notes)
+    notes = re.sub(r"\s+", " ", notes).strip(" -·|｜丨，,。！!、；:：")
+    return {"name": name, "link": link, "notes": notes or None}
 
 
 # ─── Persistence ──────────────────────────────────────────────
 
 def _load() -> list:
-    """Return list of {id, recipe_id, notes, target_date, added_at}."""
+    """Return list of {id, recipe_id, custom_name, notes, target_date, added_at, link?}.
+    `link` (and `custom_name`) are missing on older records — always .get() them."""
     conn = get_connection()
     try:
         row = conn.execute(
@@ -121,24 +193,43 @@ def _section_stage(recipes_by_id: dict) -> None:
         level, text = msg
         (st.warning if level == "warning" else st.success)(text)
 
+    share = st.session_state.get(_SHARE)
+    if share:
+        with st.container(horizontal=True, horizontal_alignment="distribute"):
+            st.markdown(f"📲 来自分享：{share['name'] or '（没认出菜名，请补上）'}"
+                        + (f"　:gray[{share['link']}]" if share.get("link") else ""))
+            if st.button("✕ 忽略", key="wish_share_ignore"):
+                _consume_share(clear_inputs=True)
+                st.rerun()
+
     st.caption("✏️ 菜谱库里还没有的菜，直接写名字也能先记下来：")
-    c1, c2 = st.columns([5, 1])
+    c1, c2, c3 = st.columns([3, 2, 1])
     custom_name = c1.text_input(
-        "想吃的菜名", key="wish_custom_name", label_visibility="collapsed",
+        "想吃的菜名", key=_K_NAME, label_visibility="collapsed",
         placeholder="比如：提拉米苏（还没研究怎么做）",
+    )
+    custom_link = c2.text_input(
+        "🔗 链接（可选）", key=_K_LINK, label_visibility="collapsed",
+        placeholder="🔗 链接（可选）",
     )
     # No `disabled=` here: the first click would land on a still-disabled button
     # (typing only reaches the server via the blur-triggered rerun), so it would
     # be swallowed and the user would have to click twice. Validate in-handler.
-    if c2.button("＋ 记下", key="wish_custom_add"):
+    if c3.button("＋ 记下", key="wish_custom_add"):
         name = custom_name.strip()
+        link = custom_link.strip()
         if not name:
             st.session_state[_STAGE_MSG] = ("warning", "先写个菜名再点「＋ 记下」吧～")
         elif _CUSTOM_PREFIX + name in staged:
             st.session_state[_STAGE_MSG] = ("warning", f"「{name}」已经在下面的待写入列表里了")
         else:
             st.session_state[_STAGE].append(_CUSTOM_PREFIX + name)
-            st.session_state.pop("wish_custom_name", None)
+            if link:
+                st.session_state.setdefault(_STAGE_LINKS, {})[name] = link
+            st.session_state.pop(_K_NAME, None)
+            st.session_state.pop(_K_LINK, None)
+            if share:
+                _consume_share(clear_inputs=False)   # notes stay prefilled for 写入
         st.rerun()
 
     if not staged:
@@ -157,7 +248,9 @@ def _section_stage(recipes_by_id: dict) -> None:
             # Key on the position, not the value — two identical strings would
             # otherwise collide and abort the whole page render.
             if st.button("✕", key=f"wish_unstage_{i}"):
-                st.session_state[_STAGE].pop(i)
+                gone = st.session_state[_STAGE].pop(i)
+                if gone.startswith(_CUSTOM_PREFIX):
+                    st.session_state.get(_STAGE_LINKS, {}).pop(gone[len(_CUSTOM_PREFIX):], None)
                 st.rerun()
 
     c1, c2 = st.columns([1, 1])
@@ -170,7 +263,7 @@ def _section_stage(recipes_by_id: dict) -> None:
     )
     notes = c2.text_input(
         "备注（可选）",
-        key="wish_notes",
+        key=_K_NOTES,
         placeholder="如：朋友推荐 / 周末聚餐 / 用上次买的香料",
     )
 
@@ -178,6 +271,7 @@ def _section_stage(recipes_by_id: dict) -> None:
         existing = _load()
         existing_rids  = {w["recipe_id"]  for w in existing if w.get("recipe_id")}
         existing_names = {w["custom_name"] for w in existing if w.get("custom_name")}
+        links = st.session_state.get(_STAGE_LINKS, {})
         added, skipped = 0, []
         for item in staged:
             is_custom = item.startswith(_CUSTOM_PREFIX)
@@ -198,11 +292,13 @@ def _section_stage(recipes_by_id: dict) -> None:
                 "notes":       notes.strip() or None,
                 "target_date": target_date.isoformat() if target_date else None,
                 "added_at":    datetime.now().strftime("%Y-%m-%d %H:%M"),
+                "link":        links.get(name) if is_custom else None,
             })
             added += 1
         _save(existing)
         st.session_state[_STAGE] = []
-        st.session_state.pop("wish_notes", None)
+        st.session_state[_STAGE_LINKS] = {}
+        st.session_state.pop(_K_NOTES, None)
         skip_msg = f"，{len(skipped)} 道已在书中跳过（{'、'.join(skipped)}）" if skipped else ""
         st.session_state[_STAGE_MSG] = (
             ("success", f"✅ 已写入 {added} 道菜{skip_msg}") if added
@@ -310,6 +406,8 @@ def _list_view(items: list, all_ings: dict, avail: set) -> None:
             meta = f"{when}　·　{badge}"
             if w.get("notes"):
                 meta += f"　·　💬 {w['notes']}"
+            if w.get("link"):
+                meta += f"　·　[🔗 原帖]({w['link']})"
             st.caption(meta)
             if missing:
                 st.caption(f"缺料：{'、'.join(missing)}")
@@ -368,9 +466,34 @@ def _summary_metrics(items: list, all_ings: dict, avail: set) -> None:
 
 # ─── Entry point ──────────────────────────────────────────────
 
+def _consume_share(clear_inputs: bool) -> None:
+    """The pending share has been saved or dismissed: drop the URL param so a
+    page refresh doesn't prefill it again, and forget the parsed copy."""
+    st.session_state.pop(_SHARE, None)
+    st.query_params.pop("wish", None)
+    if clear_inputs:
+        for k in (_K_NAME, _K_LINK, _K_NOTES):
+            st.session_state.pop(k, None)
+
+
+def _read_share_param() -> None:
+    """?wish=<share text> (from the iOS shortcut) prefills the custom-wish
+    inputs exactly once; the user still has to click 「＋ 记下」. While a share
+    is pending the same param is left alone so edits aren't overwritten."""
+    raw = st.query_params.get("wish")
+    if not raw or st.session_state.get(_SHARE):
+        return
+    parsed = parse_share_text(raw)
+    st.session_state[_SHARE] = parsed
+    st.session_state[_K_NAME]  = parsed["name"]
+    st.session_state[_K_LINK]  = parsed["link"] or ""
+    st.session_state[_K_NOTES] = parsed["notes"] or ""
+
+
 def show() -> None:
     if _STAGE not in st.session_state:
         st.session_state[_STAGE] = []
+    _read_share_param()
 
     st.title("🌌 食愿之书")
     st.caption(
