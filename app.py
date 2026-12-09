@@ -348,4 +348,5 @@ elif page == "settings":
     col1.metric("库存条目", counts["inventory"])
     col2.metric("餐食预设", counts["meal_presets"])
     col3.metric("用户设置", counts["user_settings"])
-    st.caption(f"数据库路径：`{DB_PATH}`")
+    # Relative to the project: the absolute form put the account name on screen.
+    st.caption(f"数据库：`{DB_PATH.relative_to(DB_PATH.parents[1])}`（项目目录下）")

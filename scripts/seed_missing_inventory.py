@@ -8,8 +8,9 @@ Usage:
 """
 import sys
 import difflib
+from pathlib import Path
 
-sys.path.insert(0, "/Users/jian227/Documents/Projects/diet-manager")
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from db.inventory import get_all_inventory, add_item
 from db.recipes import get_all_recipes, get_ingredients
