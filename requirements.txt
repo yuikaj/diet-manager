@@ -1,3 +1,5 @@
+# requirements.lock pins the exact versions running in production (uv pip freeze of .venv, 2026-12-08).
+# To rebuild the environment reproducibly: pip install -r requirements.lock   (this file lists the floors only)
 # Python >= 3.9 required (system `python` may be 2.7 on macOS — use python3.9)
 
 # ── Core ─────────────────────────────────────────────────
