@@ -13,6 +13,7 @@ Streamlit 常驻进程正开着连接，已提交的事务可能还在 diet.db-w
 """
 import shutil
 import sqlite3
+import subprocess
 import sys
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -75,6 +76,18 @@ if __name__ == "__main__":
     # ManagedAccountRestricted issue), i.e. exactly the one you don't want as a
     # single point of failure for both.
     ok_icloud = ok_git = False
+    failures: list = []
+
+    def _notify(text: str) -> None:
+        """macOS banner: the only channel anyone will actually see at 03:00+.
+        logs/backup.log has the detail; the exit code only flags a double fail."""
+        safe = text.replace('"', "'")
+        try:
+            subprocess.run(["osascript", "-e",
+                            f'display notification "{safe}" with title "喵喵亭备份失败"'],
+                           check=False, timeout=10)
+        except Exception:
+            pass
 
     try:
         backup()
@@ -82,6 +95,7 @@ if __name__ == "__main__":
         ok_icloud = True
     except Exception as e:
         print(f"⚠️ iCloud 备份失败：{e}")
+        failures.append(f"iCloud：{e}")
 
     # Pushed from here rather than via its own LaunchAgent: on Ventura a newly
     # added agent is blocked by the background-item approval system
@@ -93,6 +107,10 @@ if __name__ == "__main__":
         ok_git = True
     except Exception as e:
         print(f"⚠️ Git 备份失败：{e}")
+        failures.append(f"Git：{e}")
+
+    if failures:
+        _notify("；".join(failures)[:200] + "　详见 logs/backup.log")
 
     # Non-zero exit only when BOTH failed — that is the state worth alarming on,
     # and it makes `launchctl list | grep dietmanager` report it instead of the
