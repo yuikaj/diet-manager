@@ -828,6 +828,16 @@ def _section_picker(all_recipes: list, recipes_by_id: dict) -> None:
     else:
         pool = all_recipes
 
+    # ⏰ 单菜上限 (above) only fed the recommender; this list ignored it, so with
+    # the cap at 90 min it still offered 150–180 min dishes and nothing said the
+    # cap did not apply here. Same rule as recommend(): total time, active+idle.
+    budget = int(st.session_state.get("rec_budget_min", 90))
+    over = {r["id"] for r in pool if (r.get("cook_time_min") or 0) > budget}
+    if over:
+        pool = [r for r in pool if r["id"] not in over]
+        st.caption(f"⏰ 已按单菜上限 {budget} min 隐藏 {len(over)} 道更费时的菜"
+                   "（想做大菜就把上方「⏰ 单菜上限」调高）")
+
     # Available cuisines (from current pool)
     cuisine_opts = sorted({r.get("cuisine") for r in pool if r.get("cuisine")})
 
