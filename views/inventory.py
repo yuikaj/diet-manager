@@ -377,6 +377,17 @@ def _portion_weight_form(items: list) -> None:
                 set_portion_weight(item["id"], new)
                 st.rerun()
 
+def _delete_popover(col, item: dict, key_prefix: str) -> None:
+    """✕ opens a popover with the real delete button. One click used to delete
+    outright (the expander was the only guard), and a slip in a 36-row list is
+    easy; 购物清单's 清空全部 already asks twice, this matches it."""
+    with col.popover("✕", help="删除此条目"):
+        st.caption(f"删除「{item['name']}」？库存记录会一起消失，不可撤销。")
+        if st.button("🗑️ 确认删除", key=f"{key_prefix}_{item['id']}", type="primary"):
+            delete_item(item["id"])
+            st.rerun()
+
+
 def _delete_mixed_form(items: list) -> None:
     with st.expander("🗑️ 删除条目"):
         if not items:
@@ -388,9 +399,7 @@ def _delete_mixed_form(items: list) -> None:
             type_icon = "🛒 " if item.get("item_type") == "boolean" else "📦 "
             label = f"{badge}{type_icon}{item['name']}"
             c1.markdown(label)
-            if c2.button("✕", key=f"del_mixed_{item['id']}"):
-                delete_item(item["id"])
-                st.rerun()
+            _delete_popover(c2, item, "del_mixed")
 
 def _delete_bool_form(items: list) -> None:
     with st.expander("🗑️ 删除条目"):
@@ -400,9 +409,7 @@ def _delete_bool_form(items: list) -> None:
         for item in items:
             c1, c2 = st.columns([6, 1])
             c1.markdown(item["name"])
-            if c2.button("✕", key=f"del_bool_{item['id']}"):
-                delete_item(item["id"])
-                st.rerun()
+            _delete_popover(c2, item, "del_bool")
 
 # ─── Tab renderers ────────────────────────────────────────────
 
