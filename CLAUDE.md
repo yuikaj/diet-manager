@@ -36,6 +36,12 @@ PRD：`diet_system_PRD.md`（实现前读对应 Phase）。**历史决策与踩�
 - 发布菜单与扣减库存是同一个按钮；打印和确认都写当日营养记录（`_save_today_nutrition`） — §20/§47
 - `plan_deducted` 从 `last_cooked` 补种，跨午夜整体重置 — session state 撑不住刷新/重启，而扣减是永久写入 — §22
 
+### 深链与 AI 预填
+- `?page=<slug>` 只在首次加载选页；各页自己读 `?log=`/`?wish=`，处理完必须 `st.query_params.pop()`，否则刷新再触发 — §50
+- 「一句话记一天」和「小红书收藏」的解析结果**只预填表单，绝不直接写库** — LLM 猜的值落库是「界面正常、数据已错」的最坏形态 — §52/§53
+- 预填 `fd_*` 必须经 `fd_pending_prefill` → rerun → 在 `restore_fd_state()` 之后、控件创建之前写值并同步 `_keep_fd_*` 镜像 — §53
+- 往购物清单追加只走 `views.shopping.add_items_to_store()`（casefold 去重 + bump 版本） — §52
+
 ### 测试
 - `.venv/bin/python -m unittest discover -s tests`，改营养/库存/推荐/扣减逻辑后必跑 — §44。做 mutation 验证先确认基线绿、且跑的是自己的测试
 - UI 流程用 `streamlit.testing.v1.AppTest` 跑在项目副本上（`Connection.backup()` 取 DB 快照，打桩 `open_pdf`/`generate_daily_menu_pdf`） — §47/§48
@@ -72,6 +78,7 @@ PRD：`diet_system_PRD.md`（实现前读对应 Phase）。**历史决策与踩�
 | `utils/nutrition_lookup.py` | 3 层 + 兜底营养查询核心，`calc_nutrition_with_breakdown` 返回含 USDA 链接的明细（decisions §3/§33c） |
 | `utils/recommender.py` | 加权随机推荐器，2-pass + slot 填充（1凉拌+2热菜+1汤）；占锅判定 `wok_minutes()`（decisions §6/§35） |
 | `utils/inventory_state.py` | 库存可用性单一判据（`is_available`/`available_names`/`HIGH_STOCK_PORTIONS`），四处共用（decisions §35b） |
+| `utils/day_parser.py` | 一句话记一天：`parse_day_text()` 唯一 Gemini 调用，`plan_prefill()` 纯函数映射到 `fd_*`（decisions §53） |
 | `utils/semantic_search.py` | ChromaDB 语义搜索，`paraphrase-multilingual-MiniLM-L12-v2`，持久化于 `./data/chroma` |
 | `utils/nutrition_advisor.py` | Gemini 营养顾问，3次/天限制存于 `user_settings` |
 | `utils/pdf_generator.py` | reportlab PDF 生成，PingFang 中文字体，餐厅菜单风格正面（decisions §7） |
@@ -79,8 +86,8 @@ PRD：`diet_system_PRD.md`（实现前读对应 Phase）。**历史决策与踩�
 | `views/plan.py` | 今日规划 UI：「仅显示可做的菜」过滤（默认开启）、确认扣减后菜单保留、发布与扣减同一按钮、`_save_today_nutrition`（decisions §22/§47） |
 | `views/inventory.py` | 库存 UI，5 分类 tab，购物模式，份数/常备布尔混合模式，顶部 `_quick_find` 搜索并就地添加（decisions §8/§45） |
 | `views/recipes.py` | 菜谱库 UI，含 AI 入库（`_view_ai_onboard`，可先编辑再入库）、语义搜索、CRUD 表单（decisions §11/§48） |
-| `views/nutrition.py` | 全日营养 UI：早午餐 skip/自定义、主食、外食、7 日 DRI 热力图、单日详情/补记；`compute_fullday()`、`recipe_ings_for_two()` 在此（decisions §10/§33b/§40） |
-| `views/wishlist.py` | 食愿之书 UI，暂存区+浏览列表选菜，支持自定义心愿（decisions §16b/§23） |
+| `views/nutrition.py` | 全日营养 UI：「🗣️ 一句话记一天」预填、早午餐 skip/自定义、主食、外食、7 日 DRI 热力图、单日详情/补记；`compute_fullday()`、`recipe_ings_for_two()` 在此（decisions §10/§33b/§40） |
+| `views/wishlist.py` | 食愿之书 UI，暂存区+浏览列表选菜，自定义心愿带 `link`，`?wish=` 小红书分享预填，缺料一键进购物清单（decisions §16b/§23/§52） |
 | `views/shopping.py` | 购物清单：多店并排、AI 解析、采购入库（decisions §16a） |
 | `assets/mimi/` | 吉祥物照片素材，`.gitignore` 排除（decisions §21） |
 | `.streamlit/config.toml` | Streamlit 自定义主题（暖橘配色） |
@@ -99,6 +106,8 @@ PRD：`diet_system_PRD.md`（实现前读对应 Phase）。**历史决策与踩�
 | `scripts/ai_fill_micronutrients.py` | Gemini 按用量排序补维A/镁/锌等，`--nutrient vita --top 40`（decisions §36） |
 | `scripts/repair_curated_drift.py` | 把缓存里的人工修正写回 `local_nutrition.json`，幂等（decisions §42c） |
 | `tests/test_nutrition_math.py` | 算术口径回归测试（decisions §44） |
+| `tests/test_inventory_grouping.py` | 库存分组/可用性判据测试 |
+| `tests/test_plan_deduction.py` | 今日规划扣减与营养记录逻辑测试，28 个（decisions §51） |
 
 ---
 

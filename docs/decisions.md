@@ -639,3 +639,33 @@ expander 是 `<details>`，一搜五个 tab 的匹配块全展开；命中还可
 ### 50 及以后
 
 新条目从 **§50** 起按编号追加，沿用「标题（日期）→ 结论 + 为什么 → 别踩回去的警告」格式，日期写绝对日期。
+
+### 50. 深链入口 `?page=<slug>`（2026-12-08）
+
+`app.py` 在 `_nav_radio` 还没建立时读 `st.query_params["page"]`（slug 是 `PAGES` 的值，如 `nutrition`/`wishlist`），只在首次加载生效，之后侧边栏照常。各页面自己读自己的额外参数（`?log=`、`?wish=`），处理完 `st.query_params.pop(...)`，否则刷新页面会再触发一次。为什么：iOS 快捷指令只能打开一个 URL；Cloudflare Access 的 cookie 30 天有效，所以从快捷指令进来不用每次登录。
+
+### 51. 扣库存逻辑进回归测试 + 锁依赖版本（2026-12-08）
+
+`tests/test_plan_deduction.py`（28 个）覆盖 `_compute_deductions`/`_main_ingredient_names`/`_ph_signature`/`_save_today_nutrition`，11 处 mutation 全部被抓到；全量 67 个。要点：
+- `_compute_deductions` 只返回 `current_qty`，「默认扣 `min(1, current)`」和「covered 默认 0」住在 `_section_confirm` 的 UI 循环里；若日后搬进函数，测试可直接断言。
+- `_save_today_nutrition` 在函数体内 `from db.daily_log import ...`，所以要 patch `db.daily_log` 模块属性，patch `views.plan` 无效。
+- `requirements.lock` 是生产 venv 的冻结快照（`streamlit==1.50.0`、`google-genai==1.47.0`、`chromadb==0.6.3`），重装用 `pip install -r requirements.lock`。venv 由 uv 管理、没有 pip 模块，重新生成用 `uv pip freeze --python .venv/bin/python`。
+
+### 52. 食愿之书：缺料一键进购物清单 + 小红书链接收藏（2026-12-08）
+
+- 往某店清单追加的唯一入口是 `views.shopping.add_items_to_store(store, names)`：按条目名 casefold 去重（备注不参与），追加后 bump 该店 textarea 版本；没有店时自动建「默认」。`views.wishlist` 顶层 import `views.shopping` 安全（后者顶层不 import 任何 view）。
+- 条目多了可选 `link`，老记录没有该 key，读取一律 `.get`。自定义心愿的链接在 `wish_stage_links` 侧表，暂存列表保持 `list[str]`，别改成 dict。
+- `?wish=<分享文本>` 只预填菜名/链接/备注三个输入框，不直接保存；预填在控件创建前写 session_state，`wish_share` 标记只写一次，「＋ 记下」或「✕ 忽略」时 pop URL 参数。
+- `parse_share_text()` 是纯函数（4 个 doctest）。真实小红书分享文本形如「46 【标题 - 作者 | 小红书 - …】 😆 code 😆 http://xhslink.com/…，复制本条信息…」，链接后紧贴中文标点无空格，URL 正则因此排除 CJK 和中文标点；菜名会带「 - 作者」后缀，留给用户手改。只存链接不抓页面：小红书要登录且有反爬，菜谱也没有精确克重。
+- 快捷指令模板：`https://<站点>/?page=wishlist&wish=<URL编码的分享文本>`。
+
+### 53. 一句话记一天（2026-12-08）
+
+`utils/day_parser.py` 两半分离：`parse_day_text()` 是唯一联网点（`gemini-flash-lite-latest`，JSON mode，temperature 0.1），`plan_prefill(parsed, current) -> (values, diff)` 纯函数无 streamlit。输出**只预填**全日营养表单，绝不写 `daily_logs`：这个 app 的典型 bug 是界面正常、存的数不对，LLM 猜的值直接落库是最坏的那种。
+- Prompt 语义：没提到的餐 = `unchanged`（禁止猜 default）；外食只说「一碗/一个」时按常见份量估克重并标 `estimated`；水果没说克数不输出 grams；`shared_pot` 只在明说「一锅两个人吃」时 true。`normalize_parsed()` 把未知 mode 兜回 `unchanged`。
+- 外食进 `fd_dinner_solo_txt`（每人份不 ÷2，§42h/i），`shared_pot` 才进 `fd_dinner_addons_txt`。晚餐 `skip` 不动 `plan_rids`，对照里提示去今日规划手动移除。`fd_fruit_g` 预填前钳在 30–200，否则 `number_input` 渲染抛错。
+- **§25 的又一实例**：按钮 handler 把结果存 `fd_pending_prefill` 后 rerun；`_apply_pending_prefill()` 在 `_tab_fullday` 开头、`restore_fd_state()` 之后、任何 `fd_*` 控件之前写值，**必须同时写 `_keep_fd_*` 镜像**，否则下次切页回来旧镜像盖掉预填。
+- `?log=` 用 `fd_daylog_handled` 记住已处理文本，处理后 pop；刷新不重解析。报错走 `fd_daylog_err` 下一轮显示（§33d），对照列表存 `fd_daylog_diff` 直到「✕ 知道了」。
+- 已知限制：外食克重是估的；「牛腩面」这类菜名多半不在营养库，按 0 计并列在「⚠️ 查不到」里，要去食材库 AI 录入补。
+- 测试打桩点：`utils.day_parser.parse_day_text`（调用时才 import，patch 模块属性即可）；USDA 用 `utils.nutrition_lookup._fetch_usda`。
+- 快捷指令模板：`https://<站点>/?page=nutrition&log=<URL编码文本>`（听写 → URL 编码 → 打开 URL）。
