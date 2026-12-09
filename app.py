@@ -218,6 +218,16 @@ if "_nav_pending" in st.session_state:
     if target in PAGES:
         st.session_state["_nav_radio"] = target
 
+# Deep links, for iPhone shortcuts: ?page=nutrition opens that page on first
+# load (slugs are the PAGES values). Only when no page has been chosen yet,
+# so the sidebar still works afterwards. Each view reads its own extra params
+# (e.g. ?log=…, ?wish=…) once it is on screen.
+if "_nav_radio" not in st.session_state:
+    _slug = st.query_params.get("page")
+    _label = next((k for k, v in PAGES.items() if v == _slug), None)
+    if _label:
+        st.session_state["_nav_radio"] = _label
+
 with st.sidebar:
     avatar_tag = _mimi_img_tag("avatar.jpg", "mimi-avatar")
     if avatar_tag:
