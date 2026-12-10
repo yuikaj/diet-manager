@@ -19,6 +19,23 @@ Why 外食 goes to ``fd_dinner_solo_txt`` and not ``fd_dinner_addons_txt``:
 addons are "things we added to the shared pot" and get ÷2 like the dishes;
 solo is "what I ate, per person" and is NOT halved (CLAUDE.md 42h/i). A bowl
 of 牛腩面 eaten at a restaurant is per-person food.
+
+Why 零食 is a fifth section (``snack`` → ``fd_snack_txt``) and not more 外食:
+「晚饭按规划，又吃了一袋薯片」 has a normal dinner AND extra food. Pushed into
+the 外食 box it would count as dinner and distort the dinner attribution; it
+is per-person like 外食 (not halved) but lives in its own bucket.
+
+Output shape (every key present after ``normalize_parsed``)::
+
+    breakfast / lunch : {"mode", "items"}
+    fruit             : {"mentioned", "items"}
+    dinner            : {"mode", "items", "shared_pot", "staple"}
+    snack             : {"mentioned", "items"}
+
+fd_* keys ``plan_prefill`` may write: fd_bfst_skip, fd_bfst_custom_txt,
+fd_lunch_skip, fd_lunch_custom_txt, fd_fruits, fd_fruit_g,
+fd_dinner_addons_txt, fd_dinner_solo_txt, fd_snack_txt, fd_staple_choice —
+all of them members of ``views.nutrition.state._FD_KEYS``.
 """
 from __future__ import annotations
 
@@ -47,7 +64,7 @@ _PROMPT = """你是家庭饮食记录助手。用户用一两句话描述今天�
 
 ━━━━━━━━━━━━━━━━━━━━━━━━━━
 【语义规则，务必遵守】
-1. 四个餐次：breakfast / lunch / fruit / dinner。
+1. 五个部分：breakfast / lunch / fruit / dinner / snack。
 2. **没有提到的餐次一律 mode="unchanged"**，不要猜 default，不要补空列表。
 3. 早餐/午餐 mode：
    - "default"   = 用户说吃了常规/默认/平时那套早餐或午餐（含 "default"、"常规"、"老样子"、"照常"）
@@ -74,6 +91,12 @@ _PROMPT = """你是家庭饮食记录助手。用户用一两句话描述今天�
    - shared_pot：**只有**用户明确说"做了一锅/一大份两个人一起吃"这类共享语义时才 true，
      否则 false（外食、一碗面、自己吃的 → false）。
    - staple："rice" 吃了米饭；"none" 明确说不吃主食/没吃米饭；没提到 → "unchanged"。
+7. snack（零食 / 加餐）：**三餐之外的额外进食**都算——零食、加餐、下午茶、夜宵、宵夜，
+   以及"又吃了 / 顺手吃了 / 加了一袋…"这类说法（例如"晚餐按规划，又吃了一袋薯片"：
+   晚餐仍是 plan，薯片进 snack，**不要**把它塞进 dinner.items）。
+   提到 → mentioned=true，items 规则同第 4 条（用户给了克数就原样填 estimated=false；
+   只说"一袋/一杯/一块"就按常见份量估：一袋薯片约 50 g，一杯奶茶约 500 g，一块巧克力约 30 g，
+   一个冰淇淋约 100 g，一小把坚果约 20 g）。没提到 → mentioned=false，items=[]。
 
 ━━━━━━━━━━━━━━━━━━━━━━━━━━
 【输出 JSON】（不含 markdown 包裹，严格按此结构，所有 key 都要出现）
@@ -82,7 +105,8 @@ _PROMPT = """你是家庭饮食记录助手。用户用一两句话描述今天�
   "lunch":     {{"mode": "default", "items": []}},
   "fruit":     {{"mentioned": true, "items": [{{"name": "苹果"}}, {{"name": "蓝莓"}}]}},
   "dinner":    {{"mode": "eaten_out", "items": [{{"name": "牛腩面", "grams": 500, "estimated": true}}],
-                "shared_pot": false, "staple": "unchanged"}}
+                "shared_pot": false, "staple": "unchanged"}},
+  "snack":     {{"mentioned": true, "items": [{{"name": "薯片", "grams": 50, "estimated": false}}]}}
 }}
 """
 
@@ -170,7 +194,13 @@ def normalize_parsed(raw: dict) -> dict:
     staple = str(dn_raw.get("staple") or "unchanged")
     dn["staple"] = staple if staple in _STAPLE_MODES else "unchanged"
 
-    return {"breakfast": bf, "lunch": lu, "fruit": fr, "dinner": dn}
+    # Older prompts had no snack section; a model may also return null for it.
+    # Either way: not mentioned, nothing to prefill.
+    sn_raw = raw.get("snack") if isinstance(raw.get("snack"), dict) else {}
+    sn_items = _items(sn_raw.get("items"), keep_missing_grams=False)
+    sn = {"mentioned": bool(sn_raw.get("mentioned")) or bool(sn_items), "items": sn_items}
+
+    return {"breakfast": bf, "lunch": lu, "fruit": fr, "dinner": dn, "snack": sn}
 
 
 # ── Pure mapping: parsed → fd_* values + diff lines ───────────
@@ -311,5 +341,23 @@ def plan_prefill(parsed: dict, current: dict) -> tuple:
             diff.append(f"主食：{before} → {after}")
         else:
             diff.append(f"主食：{after}（未变）")
+
+    # ── snack ──
+    # Older parses carry no "snack" key at all; .get keeps them working.
+    sn = parsed.get("snack") or {}
+    if sn.get("mentioned"):
+        items = sn.get("items") or []
+        before = str(current.get("fd_snack_txt", "") or "").strip()
+        before = before.replace("\n", "、") or "（空）"
+        if items:
+            values["fd_snack_txt"] = _items_to_txt(items)
+            diff.append(f"零食：{before} → {_items_label(items)}（每人份，不 ÷2）")
+            missing = [it["name"] for it in items if it.get("grams") is None]
+            if missing:
+                diff.append(f"⚠️ 这些零食没解析出克数、没有填入：{'、'.join(missing)}，请手动补")
+        else:
+            # mentioned but nothing named ("今天没吃零食") — clear the box.
+            values["fd_snack_txt"] = ""
+            diff.append(f"零食：{before} → 没吃零食")
 
     return values, diff
