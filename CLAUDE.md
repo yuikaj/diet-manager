@@ -31,6 +31,7 @@ PRD：`diet_system_PRD.md`（实现前读对应 Phase）。**历史决策与踩�
 - `st.rerun()` 丢掉当前 run 的输出，结果/报错存 session_state 下一轮显示 — §22/§23/§33d
 - 不给已实例化的 widget key 赋值，用 version counter；`pop` 安全 — §35a。`disabled=not text.strip()` 会吞第一次点击 — §23。改 `number_input` 的 `step` 会重建控件丢值，建控件前先 `st.session_state[k] = st.session_state[k]` — §48a
 - 窄屏 `st.columns` 会堆叠，同一行用 `st.container(horizontal=True, horizontal_alignment="distribute")` — §19
+- 不写裸 `except Exception` 吞错：用户操作型失败必须 `st.error`（紧跟 rerun 的存 session_state），DB 读失败让 `sqlite3.Error` 传播，宽捕获只许 Gemini/chroma 边界、鉴权门、已落库后的尾段，且带 `logging.exception` + 理由注释 — 吞掉的错误表现为「界面正常、数据已错」 — §60
 
 ### 规划流程
 - 发布菜单与扣减库存是同一个按钮；打印和确认都写当日营养记录（`_save_today_nutrition`） — §20/§47
@@ -124,6 +125,7 @@ PRD：`diet_system_PRD.md`（实现前读对应 Phase）。**历史决策与踩�
 | `tests/test_day_parser.py` | 一句话记一天 normalize/plan_prefill 纯函数，含 snack（decisions §58） |
 | `tests/test_routing.py` | 路由纯函数 `PAGE_SPECS`/`split_deeplink`，用 ast 抽取不起 Streamlit（decisions §59） |
 | `tests/apptest_routing.py` | AppTest 路由套件，无 `test_` 前缀、读 DB，只在快照副本上手动跑（decisions §59） |
+| `tests/test_except_narrowing.py` | 异常窄化契约：坏值回退、DB 错传播、入库失败点名（decisions §60） |
 
 ---
 
@@ -146,3 +148,4 @@ PRD：`diet_system_PRD.md`（实现前读对应 Phase）。**历史决策与踩�
 10. **数据层小漂移**（不影响计算，会误导核对）：胡萝卜缓存 `usda_food_id=170500` 而 en_name 写 170393；红枣干 168152 vs json note 168151；牛奶 json note 仍写 whole milk；
     `db/nutrition.py` 的 `_FIELDS` 是缺脂肪细分的陈旧列表（零引用）；`_row_to_nutrition` 读路径未走 `_NUTRIENT_KEYS`；`calc_nutrition()` 的入参 `intake_ratio` 与已废弃的 DB 列同名（它是计算层参数）。
 11. **`USAGE.md`** 仍称默认早午餐来自 `_BFST_BASE`/`_LUNCH_BASE`，这两个常量已不存在（decisions §28）。
+12. **PDF 中文字体**：`PingFang.ttc` 在 reportlab 下注册一直失败，实际用 STHeiti Light，启动日志每次一条 WARNING；要么换候选顺序要么换 .ttf（decisions §60）。

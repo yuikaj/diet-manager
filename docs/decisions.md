@@ -739,3 +739,15 @@ expander 是 `<details>`，一搜五个 tab 的匹配块全展开；命中还可
 - 「🛒 购物模式」旁加 toggle `inv_one_page`：开着时五个 `_tab_*` 按同一顺序直接画在页面上、之间 `st.divider()`，不用 `st.tabs`；关着时照旧 tab。两种模式调用的是同一组渲染函数，widget key 不变，切换不丢输入。
 - 顶部 `_quick_find` 搜索框仍是首选（能就地添加），一页展开是给「我就想用浏览器查找」的场景；两个开关同放一个 horizontal container（§19）。
 - 没做成持久设置：默认 tab 更省滚动，想展开时点一下即可。
+
+### 60. `except Exception` 审计：34 处 → 15 处，余下每处带日志和理由（2026-12-10）
+
+审计报告最后一项：裸 `except Exception` 把真实错误吞成默认值，表现为「界面正常、数据已错」或「按钮像死了」。逐处三选一处置：窄化 15、改为报错 7、保留宽捕获 12（都补了 `logging.exception` + 注释）。
+- **用户操作型失败一律可见**：紧跟 `st.rerun()` 的存 `st.session_state` 下一轮 `st.error`（§22/§23/§33d），否则直接 `st.error`；不许 `pass`、不许返回正常样子的默认值、不许把错误伪装成内容字符串（营养顾问原来返回「[AI建议获取失败]」当建议渲染）。
+- **宽捕获只许三种地方**，且必须带 `logging.exception()` + 「吞掉因为 X、后果是 Y」注释：① 第三方异常族不可枚举的 UI 边界（Gemini / httpx / chromadb）；② fail-closed 的鉴权门（`_check_cf_access`，ImportError 和 `jwt.PyJWTError` 先点名）；③ 已落库之后的 handler 尾段（如今日规划确认后消食愿之书，raise 会跳过 `_DEDUCTED` 更新导致二次扣减）。
+- **DB 读失败不许默认值**：`sqlite3.Error` 直接传播；只对「存的值坏了」（坏 JSON、类型错）回退并 `logging.warning`。`_cooked_today` 原来 DB 错误返回 [] 等于解除当日二次扣减守卫（§22）。
+- **日志走 stdlib** `logging.getLogger(__name__)`；`app.py` 顶部 `logging.basicConfig(level=WARNING, 带时间戳)`——Streamlit 自己的 logger 不 propagate，root 原来只有裸 lastResort handler，views/utils 里的 `logging.exception` 到不了 `logs/streamlit.err.log` 的时间戳格式。
+- **两层同写失败必须报**：`_mirror_to_local` 写 json 失败原来 pass，正是 §42c 的漂移来源；现在存 session_state，渲染 `ingredient_fix_form` 的页面（营养分析、今日规划）顶部调用 `show_mirror_error()`。新增这类页面要记得调。
+- 购物清单入库 `add_item` 失败原来 `continue`，条目消失且清单被清空；现在点名「⚠️ 未能新建：X」，其余已写入项不回滚。
+- 测试：`tests/test_except_narrowing.py`（15），全量 175。
+- 顺带发现：`PingFang.ttc` 在 reportlab 下一直注册失败，生产 PDF 实际用的是候选表里的 STHeiti Light，之前静默；现在每次启动日志有一条 WARNING。字体候选顺序未动，列入「已知问题」。
