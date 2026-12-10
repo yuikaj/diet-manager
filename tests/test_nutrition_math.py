@@ -66,7 +66,7 @@ class _FullDayCase(unittest.TestCase):
 
     def setUp(self):
         patcher = patch.multiple(
-            "views.nutrition",
+            "views.nutrition.engine",
             calc_nutrition_with_breakdown=_fake_calc,
             get_supplements=lambda: {},
         )
@@ -95,7 +95,7 @@ class TestRecipeIngsForTwo(unittest.TestCase):
     ]
 
     def ings(self, **recipe):
-        with patch("views.nutrition.get_ingredients", return_value=self.ROWS):
+        with patch("views.nutrition.engine.get_ingredients", return_value=self.ROWS):
             return {i["name"]: i for i in recipe_ings_for_two("rid", recipe)}
 
     def test_condiment_ratio_applies_only_to_condiments(self):
@@ -168,7 +168,7 @@ class TestFullDayHalving(_FullDayCase):
 class TestFullDayBookkeeping(_FullDayCase):
 
     def test_supplements_land_only_in_the_total(self):
-        with patch("views.nutrition.get_supplements", lambda: {"kcal": 7.0}):
+        with patch("views.nutrition.engine.get_supplements", lambda: {"kcal": 7.0}):
             day = self.day(staple_ings=[_g("米饭", 100)])
         self.assertEqual(day["total"]["kcal"], 107.0)
         self.assertEqual(day["staple"]["kcal"], 100.0)   # meal itself untouched

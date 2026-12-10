@@ -87,7 +87,14 @@ PRD：`diet_system_PRD.md`（实现前读对应 Phase）。**历史决策与踩�
 | `views/plan.py` | 今日规划 UI：「仅显示可做的菜」过滤（默认开启）、确认扣减后菜单保留、发布与扣减同一按钮、`_save_today_nutrition`（decisions §22/§47） |
 | `views/inventory.py` | 库存 UI，5 分类 tab，购物模式，份数/常备布尔混合模式，顶部 `_quick_find` 搜索并就地添加（decisions §8/§45） |
 | `views/recipes.py` | 菜谱库 UI，含 AI 入库（`_view_ai_onboard`，可先编辑再入库）、语义搜索、CRUD 表单（decisions §11/§48） |
-| `views/nutrition.py` | 全日营养 UI：「🗣️ 一句话记一天」预填、早午餐 skip/自定义、主食、外食、7 日 DRI 热力图、单日详情/补记；`compute_fullday()`、`recipe_ings_for_two()` 在此（decisions §10/§33b/§40） |
+| `views/nutrition/` | 「📊 营养分析」包（原 2600 行单文件拆成 7 个子模块）；外部 `from views.nutrition import X` 一律走 `__init__.py` 重导出；**测试要 patch 名字实际所在的子模块**（如 `views.nutrition.engine.get_ingredients`），patch 包属性无效 |
+| `views/nutrition/settings.py` | 读写 `user_settings`：`get_kcal_target`/`get_macro_split`/`save_macro_split`/`_MACRO_KCAL_PER_G`/`get_supplements`/`save_supplements`/水果列表 `get_fruits_list`/`remember_new_fruits`，以及 `_DRI` 参考表与钠/饱和脂肪常量；不 import streamlit |
+| `views/nutrition/state.py` | 备餐控制台跨页键 `_FD_KEYS` + `restore_fd_state()`/`remember_fd_state()`（decisions §25） |
+| `views/nutrition/engine.py` | 纯口径与计算：`recipe_ings_for_two()`、`_parse_placeholder`/`_unparsed_lines`/`_warn_unparsed`、`_dri()`/`_protein_target()`、默认早午餐 `_BFST_INGS`/`_LUNCH_INGS`、`compute_fullday()`/`compute_fullday_silent()`/`get_pdf_nutrition_dict()`（decisions §33b/§40b/§44） |
+| `views/nutrition/calc.py` | 「🍽️ 菜谱营养计算」「🔍 食材查询」两个 tab + 共用进度条 `_bar()`/`_render_fat_breakdown()`（上限型判色，decisions §39） |
+| `views/nutrition/library.py` | 「🗄️ 食材库」tab：缓存表编辑、`ingredient_fix_form`/`_mirror_to_local`（两层同写）、AI 录入 `_ai_query_nutrition`→`_ai_nutrition_preview(origin,…)`、待补清单 `_load_pending/_save_pending/_add_pending`、体检 `_nutrition_gaps`（decisions §36/§42c/§54） |
+| `views/nutrition/fullday.py` | 「🌅 全日营养」tab：「🗣️ 一句话记一天」预填（`_daylog_*`/`_apply_pending_prefill`/`_handle_daylog_query_param`）、早午餐 skip/自定义、主食、外食、`_do_compute_fullday`、结果区「⚡ 用 AI 补这 N 样」（decisions §10/§53/§54） |
+| `views/nutrition/history.py` | 「📈 历史记录」tab：7 日 DRI 热力图、单日详情 `_day_detail`（营养素归因）、`_day_editor` 补记/修改（decisions §37/§40） |
 | `views/wishlist.py` | 食愿之书 UI，暂存区+浏览列表选菜，自定义心愿带 `link`，`?wish=` 小红书分享预填，缺料一键进购物清单（decisions §16b/§23/§52） |
 | `views/shopping.py` | 购物清单：多店并排、AI 解析、采购入库（decisions §16a） |
 | `assets/mimi/` | 吉祥物照片素材，`.gitignore` 排除（decisions §21） |
