@@ -423,6 +423,7 @@ def _save_today_nutrition(rids: list, fd: dict = None) -> str:
             staple_ings=fd.get("staple_ings") or [],
             addon_ings=fd.get("addon_ings") or [],
             solo_ings=fd.get("solo_ings") or [],
+            snack_ings=fd.get("snack_ings") or [],
             ingredients_snapshot=fd.get("snapshot") or [],
         )
         msg = (" · 营养记录已更新（覆盖今日原有记录）" if had_log
@@ -514,9 +515,18 @@ def _print_control_center() -> None:
                      label_visibility="collapsed",
                      placeholder="牛肉面 500 g\n煎饺 6 个")
 
+        # Fifth bucket, same key as the 全日营养 tab (decisions §58). Without it
+        # the mirror would still carry a snack typed over there, the total saved
+        # from this page would include its kcal, and the blob would have no list.
+        st.markdown("**🍪 零食 / 加餐（每人份，不 ÷2）**")
+        st.text_area("零食食材", height=70, key="fd_snack_txt",
+                     label_visibility="collapsed",
+                     placeholder="薯片 50 g\n奶茶 500 g")
+
         from views.nutrition import _warn_unparsed
         _warn_unparsed(("临时加菜", "fd_dinner_addons_txt"),
-                       ("外食", "fd_dinner_solo_txt"))
+                       ("外食", "fd_dinner_solo_txt"),
+                       ("零食", "fd_snack_txt"))
 
     remember_fd_state()
 

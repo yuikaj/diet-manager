@@ -95,6 +95,10 @@ def _log_meal_sources(log: dict) -> list:
         out.append(("➕ 临时加菜", addons, 2.0))
     if solo := (extra.get("solo_ings") or []):
         out.append(("🍽️ 外食 / 只有我吃的", solo, 1.0))
+    # Fifth bucket (decisions §58): per person, never halved. Older records
+    # simply lack the key, so .get() and nothing else.
+    if snack := (extra.get("snack_ings") or []):
+        out.append(("🍪 零食 / 加餐", snack, 1.0))
 
     staple = json.loads(log.get("dinner_staple") or "[]")
     if staple:
@@ -453,7 +457,11 @@ def _day_editor(default_date, logs_by_date: dict) -> None:
                             value=_ings_to_text(extra.get("solo_ings") or []),
                             height=70, key=f"{K}solo",
                             placeholder="牛肉面 500 g\n煎饺 6 个")
-    for lbl, txt in (("临时加菜", addon_txt), ("外食", solo_txt)):
+    snack_txt = st.text_area("③ 🍪 零食 / 加餐 —— 每人份，不除以 2",
+                             value=_ings_to_text(extra.get("snack_ings") or []),
+                             height=70, key=f"{K}snack",
+                             placeholder="薯片 50 g\n奶茶 500 g")
+    for lbl, txt in (("临时加菜", addon_txt), ("外食", solo_txt), ("零食", snack_txt)):
         if dropped := _unparsed_lines(txt):
             st.caption(f"　⚠️ {lbl}有 {len(dropped)} 行读不出数量，会被忽略："
                        f"`{'` `'.join(dropped)}` —— 格式是 `名称 数量 单位`")
@@ -486,6 +494,7 @@ def _day_editor(default_date, logs_by_date: dict) -> None:
             fruits=fruits, fruit_g=int(fruit_g), rids=rids,
             addon_ings=_parse_placeholder(addon_txt) if addon_txt.strip() else [],
             solo_ings=_parse_placeholder(solo_txt) if solo_txt.strip() else [],
+            snack_ings=_parse_placeholder(snack_txt) if snack_txt.strip() else [],
             staple_ings=staple_ings,
         )
         save_daily_log(
@@ -495,6 +504,7 @@ def _day_editor(default_date, logs_by_date: dict) -> None:
             staple_ings=staple_ings,
             addon_ings=res.get("addon_ings") or [],
             solo_ings=res.get("solo_ings") or [],
+            snack_ings=res.get("snack_ings") or [],
             ingredients_snapshot=res["snapshot"],
         )
         msg = (f"✅ {iso} 已保存：{res['total']['kcal']:.0f} kcal · "
