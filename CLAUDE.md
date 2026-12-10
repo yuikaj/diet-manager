@@ -87,7 +87,7 @@ PRD：`diet_system_PRD.md`（实现前读对应 Phase）。**历史决策与踩�
 | `utils/pdf_generator.py` | reportlab PDF 生成，PingFang 中文字体，餐厅菜单风格正面（decisions §7） |
 | `views/tonight.py` | 「🍽️ 今夜のおすすめ」只读家人视图（默认首页），读 `views/plan.py` 发布的 `today_menu`（decisions §20） |
 | `views/plan.py` | 今日规划 UI：「仅显示可做的菜」过滤（默认开启）、确认扣减后菜单保留、发布与扣减同一按钮、`_save_today_nutrition`（decisions §22/§47） |
-| `views/inventory.py` | 库存 UI，5 分类 tab，购物模式，份数/常备布尔混合模式，顶部 `_quick_find` 搜索并就地添加，行内「🗑️ 扔掉」popover 记 `waste` 流水（decisions §8/§45/§57） |
+| `views/inventory.py` | 库存 UI，5 分类 tab，购物模式，份数/常备布尔混合模式，顶部 `_quick_find` 搜索并就地添加，「📜 一页展开」把五个分类平铺以便浏览器查找，行内「🗑️ 扔掉」popover 记 `waste` 流水（decisions §8/§45/§57/§59a） |
 | `views/recipes.py` | 菜谱库 UI，含 AI 入库（`_view_ai_onboard`，可先编辑再入库）、语义搜索、CRUD 表单（decisions §11/§48） |
 | `views/nutrition/` | 「📊 营养分析」包（原 2600 行单文件拆成 7 个子模块）；外部 `from views.nutrition import X` 一律走 `__init__.py` 重导出；**测试要 patch 名字实际所在的子模块**（如 `views.nutrition.engine.get_ingredients`），patch 包属性无效 |
 | `views/nutrition/settings.py` | 读写 `user_settings`：`get_kcal_target`/`get_macro_split`/`save_macro_split`/`_MACRO_KCAL_PER_G`/`get_supplements`/`save_supplements`/水果列表 `get_fruits_list`/`remember_new_fruits`，以及 `_DRI` 参考表与钠/饱和脂肪常量；不 import streamlit |

@@ -732,3 +732,10 @@ expander 是 `<details>`，一搜五个 tab 的匹配块全展开；命中还可
 - 侧栏元素数随 `assets/mimi`（gitignored）有无而变，测试只数 8 个 page_link 不数整栏。
 - 测试：`tests/test_routing.py`（11，用 `ast` 从 app.py 抽 `PAGE_SPECS`/`split_deeplink` 纯函数，不起 Streamlit）；`tests/apptest_routing.py`（4，故意不带 `test_` 前缀，要读 `data/diet.db`，只在带快照库的副本上 `-m unittest tests.apptest_routing`）。全量 unittest 160。
 - 合并重启后待人工验：iPhone Safari 右滑；旧快捷指令 `/?page=nutrition&log=…`；新格式 `/nutrition?log=…`、`/wishlist?wish=…`。
+
+### 59a. 库存页「📜 一页展开」开关（2026-12-10）
+
+五个分类 tab 里只有当前 tab 可见，其余四个在 DOM 里但 `display:none`，浏览器的「查找」（Ctrl+F）搜不到隐藏文本——想知道「香菇在哪个分类、还有几份」得挨个点 tab。
+- 「🛒 购物模式」旁加 toggle `inv_one_page`：开着时五个 `_tab_*` 按同一顺序直接画在页面上、之间 `st.divider()`，不用 `st.tabs`；关着时照旧 tab。两种模式调用的是同一组渲染函数，widget key 不变，切换不丢输入。
+- 顶部 `_quick_find` 搜索框仍是首选（能就地添加），一页展开是给「我就想用浏览器查找」的场景；两个开关同放一个 horizontal container（§19）。
+- 没做成持久设置：默认 tab 更省滚动，想展开时点一下即可。

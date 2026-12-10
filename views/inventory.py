@@ -784,14 +784,31 @@ def show() -> None:
     _quick_find(data)
     _ai_inventory_expander()
 
-    shopping_mode = st.toggle("🛒 购物模式")
+    # Both switches on one line so they stay side by side on a phone (§19).
+    row = st.container(horizontal=True, horizontal_alignment="distribute")
+    shopping_mode = row.toggle("🛒 购物模式")
+    # st.tabs keeps the four inactive tabs in the DOM but hidden, and the
+    # browser's find (Ctrl+F / 查找) skips hidden text — so "where is 香菇?"
+    # meant clicking through five tabs. This lays every category out on one
+    # page under a heading instead, so one find hits it wherever it lives.
+    one_page = row.toggle("📜 一页展开", key="inv_one_page",
+                          help="五个分类按顺序排在同一页上，浏览器的「查找」能搜到全部库存")
     st.divider()
-    tab1, tab2, tab3, tab4, tab5 = st.tabs(["🥬 叶菜", "🥩 蛋白", "🧂 调味", "🏺 干货", "📦 其他"])
-    with tab1: _tab_leafy(leafy_qty, leafy_bool, shopping_mode)
-    with tab2: _tab_protein(prot_qty, prot_bool, shopping_mode)
-    with tab3: _tab_seasoning(seasoning)
-    with tab4: _tab_dry(dry)
-    with tab5: _tab_other(other)
+    sections = [("🥬 叶菜",  lambda: _tab_leafy(leafy_qty, leafy_bool, shopping_mode)),
+                ("🥩 蛋白",  lambda: _tab_protein(prot_qty, prot_bool, shopping_mode)),
+                ("🧂 调味",  lambda: _tab_seasoning(seasoning)),
+                ("🏺 干货",  lambda: _tab_dry(dry)),
+                ("📦 其他",  lambda: _tab_other(other))]
+    if one_page:
+        # Each _tab_* draws its own heading, so only a rule between them.
+        for i, (_, render) in enumerate(sections):
+            if i:
+                st.divider()
+            render()
+    else:
+        for tab, (_, render) in zip(st.tabs([lbl for lbl, _ in sections]), sections):
+            with tab:
+                render()
 
     with metrics_slot:
         _render_metrics(get_all_inventory())
