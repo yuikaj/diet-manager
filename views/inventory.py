@@ -1,4 +1,5 @@
 import json
+import logging
 import os
 import re
 import time
@@ -710,6 +711,8 @@ def _ai_inventory_expander() -> None:
                     # Stashed, not rendered: the st.rerun() below throws away
                     # everything drawn in this run, so a plain st.error() here
                     # would make a quota/JSON failure look like a dead button.
+                    # Gemini boundary, kept wide; traceback to the log.
+                    logging.getLogger(__name__).exception("库存 AI 解析失败")
                     st.session_state["ai_inv_err"] = f"解析失败：{e}"
             st.rerun()
 
