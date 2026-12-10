@@ -16,6 +16,7 @@ from .engine import (
     compute_fullday, recipe_ings_for_two,
 )
 from .calc import _bar
+from .weekly import render_week_summary
 
 
 # Same 14 nutrients the 全日营养 bars show, so the two views can't disagree —
@@ -231,6 +232,10 @@ def _tab_history() -> None:
     if not logs:
         st.info("暂无历史记录。在「🌅 全日营养」标签页计算并点击「💾 保存今日记录」。")
         return
+
+    # 本周小结 first: the payoff for logging every day. Streaks are checked over
+    # the same 14 nutrients the heatmap shows, with the same labels.
+    render_week_summary(logs, [(k, lbl, w) for k, lbl, _, w in _HISTORY_DRI])
 
     # ── Recent log table ──────────────────────────────────────
     # "最近 N 天" was wrong: these are the most recent N *records*, which can be
