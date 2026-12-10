@@ -89,8 +89,9 @@ def toggle_in_stock(item_id: str, value: bool) -> None:
     invalidate_inventory_cache()
 
 
-def set_quantity(item_id: str, quantity: float) -> None:
-    _set_quantity(item_id, quantity)
+def set_quantity(item_id: str, quantity: float, *, reason: str = "manual",
+                 note=None) -> None:
+    _set_quantity(item_id, quantity, reason=reason, note=note)
     invalidate_inventory_cache()
 
 

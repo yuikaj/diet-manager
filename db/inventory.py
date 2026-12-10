@@ -31,14 +31,66 @@ def toggle_in_stock(item_id: str, value: bool) -> None:
     conn.close()
 
 
-def set_quantity(item_id: str, quantity: float) -> None:
+# Why a quantity changed. Fixed vocabulary on purpose: the weekly summary groups
+# by it, and a free-text reason would split "做菜" / "cook" / "cooked" into three
+# buckets nobody can total. Keep it to these four.
+#   cook     今日规划 确认扣减
+#   waste    库存页「🗑️ 扔掉」（过期 / 坏了）
+#   restock  采购入库、新建条目的初始份数、购物清单入库
+#   manual   库存页 ±1 / 直接改数（默认）
+LOG_REASONS = ("cook", "waste", "restock", "manual")
+
+
+def set_quantity(item_id: str, quantity: float, *,
+                 reason: str = "manual", note: Optional[str] = None) -> None:
+    """Set a 份数 item's quantity and record the change in inventory_log.
+
+    The old value is read in the same connection right before the write, so the
+    logged delta is against what was actually on disk — not against whatever
+    stale number the caller's widget happened to hold (decisions §25). A write
+    that changes nothing is not logged.
+    """
+    if reason not in LOG_REASONS:
+        raise ValueError(f"inventory_log reason must be one of {LOG_REASONS}, got {reason!r}")
+    new_qty = max(0.0, float(quantity))
     conn = get_connection()
-    conn.execute(
-        "UPDATE inventory SET quantity=?, updated_at=datetime('now','localtime') WHERE id=?",
-        (max(0.0, quantity), item_id),
-    )
-    conn.commit()
-    conn.close()
+    try:
+        row = conn.execute(
+            "SELECT name, quantity FROM inventory WHERE id=?", (item_id,)
+        ).fetchone()
+        conn.execute(
+            "UPDATE inventory SET quantity=?, updated_at=datetime('now','localtime') WHERE id=?",
+            (new_qty, item_id),
+        )
+        if row is not None:
+            old_qty = float(row["quantity"] or 0.0)
+            delta = new_qty - old_qty
+            if abs(delta) > 1e-9:
+                conn.execute(
+                    """INSERT INTO inventory_log
+                       (id, item_id, item_name, delta, qty_after, reason, note)
+                       VALUES (?,?,?,?,?,?,?)""",
+                    (str(uuid.uuid4()), item_id, row["name"], delta, new_qty,
+                     reason, (note or "").strip() or None),
+                )
+        conn.commit()
+    finally:
+        conn.close()
+
+
+def get_inventory_log(since: str) -> list:
+    """inventory_log rows with created_at >= `since` (YYYY-MM-DD or full
+    timestamp, local time), oldest first."""
+    conn = get_connection()
+    try:
+        rows = conn.execute(
+            "SELECT id, item_id, item_name, delta, qty_after, reason, note, created_at "
+            "FROM inventory_log WHERE created_at >= ? ORDER BY created_at",
+            (since,),
+        ).fetchall()
+        return [dict(r) for r in rows]
+    finally:
+        conn.close()
 
 
 def add_item(

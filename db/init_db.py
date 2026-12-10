@@ -468,6 +468,30 @@ def migrate_database() -> None:
             conn.execute("ALTER TABLE recipes DROP COLUMN data_quality")
             print("  migration: dropped recipes.data_quality")
 
+        # 18. inventory_log — one row per change to a 份数 item's quantity.
+        #     Until now the inventory only held the current count, so a drop from
+        #     3 to 0 looked the same whether the food was cooked or thrown out;
+        #     the weekly summary on the 历史 tab needs to tell the two apart.
+        #     Written only by db.inventory.set_quantity (reason ∈ cook / waste /
+        #     restock / manual); toggle_in_stock is not logged because boolean
+        #     常备 items have no count to move. Table creation only — no UPDATE
+        #     of business data here (decisions §42a).
+        conn.execute("""
+            CREATE TABLE IF NOT EXISTS inventory_log (
+                id          TEXT PRIMARY KEY,
+                item_id     TEXT,           -- inventory.id (kept after the item is deleted)
+                item_name   TEXT,           -- name at write time, so the log reads without a join
+                delta       REAL,           -- quantity change in 份 (negative = out)
+                qty_after   REAL,           -- quantity after the write
+                reason      TEXT,           -- cook | waste | restock | manual
+                note        TEXT,           -- free text, e.g. 过期 / 坏了
+                created_at  TEXT NOT NULL DEFAULT (datetime('now', 'localtime'))
+            )
+        """)
+        conn.execute(
+            "CREATE INDEX IF NOT EXISTS idx_inventory_log_created ON inventory_log(created_at)"
+        )
+
         conn.commit()
     finally:
         conn.close()

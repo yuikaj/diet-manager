@@ -220,7 +220,7 @@ def _commit_to_inventory(items: list) -> tuple:
     for it, portions in direct:
         if it.get("item_type") == "quantity":
             cur = float(it.get("quantity") or 0)
-            set_quantity(it["id"], cur + portions)
+            set_quantity(it["id"], cur + portions, reason="restock")
         else:
             toggle_in_stock(it["id"], True)
 
@@ -248,7 +248,7 @@ def _commit_to_inventory(items: list) -> tuple:
                     portion_weight_g=default_portion_g(cat),
                 )
                 if item_type == "quantity" and portions > 0:
-                    set_quantity(new_id, portions)
+                    set_quantity(new_id, portions, reason="restock")
                 elif item_type == "boolean":
                     toggle_in_stock(new_id, True)
                 ai_added += 1

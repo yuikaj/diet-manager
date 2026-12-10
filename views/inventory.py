@@ -35,7 +35,7 @@ _INV_CAT_LABELS = {
     "other":     "📦 其他",
 }
 
-_QTY_COLS_NORMAL   = [4.5, 1.8]                # [status+name+grams | number_input]
+_QTY_COLS_NORMAL   = [4.0, 2.4]                # [status+name+grams | number_input + 🗑️]
 _QTY_COLS_SHOPPING = [3.0, 1.5, 2.2, 1.2]
 _BAR_DOTS = 10
 
@@ -154,7 +154,7 @@ def _render_portion_item(item: dict, shopping_mode: bool, step_qty: int = 1,
         )
         if c4.button("录入", key=f"save_{item['id']}", type="primary", width="stretch"):
             if add_qty > 0:
-                set_quantity(item["id"], qty + add_qty)
+                set_quantity(item["id"], qty + add_qty, reason="restock")
                 st.rerun()
     else:
         c1, c2 = st.columns(_QTY_COLS_NORMAL)
@@ -166,7 +166,10 @@ def _render_portion_item(item: dict, shopping_mode: bool, step_qty: int = 1,
         # reverting a deduction made from 今日规划 in another tab/device (or any
         # out-of-process write). Folding qty into the key mints a new widget
         # whenever the stored value changes, so it always re-inits from the DB.
-        new_qty = c2.number_input(
+        # number_input and the 🗑️ popover share one horizontal container so
+        # they stay on a single line on a phone, where st.columns stack (§19).
+        ctrl = c2.container(horizontal=True, horizontal_alignment="distribute")
+        new_qty = ctrl.number_input(
             label=f"qty_{item['id']}",
             min_value=0.0,
             value=qty,
@@ -183,6 +186,7 @@ def _render_portion_item(item: dict, shopping_mode: bool, step_qty: int = 1,
             # top metrics. Instead the row is drawn from new_qty below, and
             # show() fills the metrics after the tabs from a fresh read. Next
             # run the key above re-mints from the DB value anyway.
+        _waste_popover(ctrl, item, new_qty)
 
         portion_g = float(item.get("portion_weight_g") or 0)
         grams = int(new_qty * portion_g)
@@ -197,6 +201,33 @@ def _render_portion_item(item: dict, shopping_mode: bool, step_qty: int = 1,
         )
 
 
+def _waste_popover(col, item: dict, cur: float) -> None:
+    """🗑️ opens a popover that throws away N 份 and logs it as `waste`.
+
+    This is the only way the inventory_log can tell 扔掉 from 做菜用掉 — a ±
+    click on the row is written as `manual` and a 今日规划 deduction as `cook`,
+    so food that went bad and was clicked down to 0 used to look exactly like
+    food that was eaten. Not the same as ✕ 删除条目, which removes the row
+    itself and says nothing about where the food went.
+    """
+    if cur <= 0:
+        return
+    with col.popover("🗑️", help="扔掉（过期 / 坏了），会记入库存流水"):
+        st.caption(f"扔掉「{item['name']}」几份？现有 {cur:.0f} 份。")
+        # The current count is part of the key (§25): once a deduction lands
+        # from elsewhere, a stale default would offer to throw away more than
+        # there is.
+        n = st.number_input("扔掉几份", min_value=1.0, max_value=float(cur),
+                            value=float(cur), step=1.0,
+                            key=f"waste_n_{item['id']}_{cur}")
+        note = st.text_input("原因（可选）", placeholder="过期 / 坏了",
+                             key=f"waste_note_{item['id']}")
+        if st.button("确认扔掉", key=f"waste_ok_{item['id']}", type="primary"):
+            set_quantity(item["id"], cur - float(n), reason="waste", note=note)
+            st.session_state.pop(f"waste_note_{item['id']}", None)
+            st.rerun()
+
+
 def _qty_headers(shopping_mode: bool) -> None:
     if shopping_mode:
         c1, c2, c3, c4 = st.columns(_QTY_COLS_SHOPPING)
@@ -207,7 +238,7 @@ def _qty_headers(shopping_mode: bool) -> None:
     else:
         c1, c2 = st.columns(_QTY_COLS_NORMAL)
         c1.caption("名称 · 份数 · 约克重")
-        c2.caption("编辑")
+        c2.caption("编辑 · 🗑️ 扔掉")
 
 # ... (其余 Add/Delete 表单函数保持不变) ...
 
@@ -256,7 +287,7 @@ def _find_add_form(name: str) -> None:
                           else default_portion_g(cat),
                           notes=notes or None)
         if item_type == "quantity" and qty > 0:
-            set_quantity(new_id, float(qty))
+            set_quantity(new_id, float(qty), reason="restock")
         # The search box keeps its text, so the rerun lands on the hit branch —
         # "✅ 在 🥬 叶菜 · 1 份" is the confirmation, no toast needed.
         st.rerun()
@@ -354,7 +385,7 @@ def _add_mixed_form(category: str) -> None:
                                   portion_weight_g=float(portion_g),
                                   notes=notes or None)
                 if item_type == "quantity" and init_qty > 0:
-                    set_quantity(new_id, float(init_qty))
+                    set_quantity(new_id, float(init_qty), reason="restock")
                 st.rerun()
 
 
@@ -619,7 +650,7 @@ def _ai_inventory_expander() -> None:
                     if ex:
                         if ex.get("item_type") == "quantity":
                             cur = float(ex.get("quantity") or 0)
-                            set_quantity(ex["id"], cur + portions)
+                            set_quantity(ex["id"], cur + portions, reason="restock")
                             # Keep the snapshot in sync: `existing` is built once
                             # before the loop, so if the same name appears twice in
                             # one batch (user typed it twice, or Gemini normalised
@@ -637,7 +668,7 @@ def _ai_inventory_expander() -> None:
                             portion_weight_g=default_portion_g(cat),
                         )
                         if item_type == "quantity" and portions > 0:
-                            set_quantity(new_id, portions)
+                            set_quantity(new_id, portions, reason="restock")
                         elif item_type == "boolean":
                             toggle_in_stock(new_id, True)
                         # Register it so a duplicate name later in the same batch

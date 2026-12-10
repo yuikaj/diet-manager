@@ -732,7 +732,8 @@ def _section_confirm(recipes_by_id: dict) -> None:
         # 2. Deduct inventory
         for item_id, vals in deduct_inputs.items():
             if vals["deduct"] > 0:
-                set_quantity(item_id, max(0.0, vals["current"] - vals["deduct"]))
+                set_quantity(item_id, max(0.0, vals["current"] - vals["deduct"]),
+                             reason="cook")
 
         # 3. Mark recipes as cooked (last_cooked timestamp → 48h 防厌倦)
         for rid in pending:
