@@ -1,12 +1,15 @@
 """📋 购物清单 — 多店并排录入 + 跨店对比 + AI WeChat 文本解析."""
 import json
+import logging
 import os
 import re
+import sqlite3
 
 import streamlit as st
 
 from db.init_db import get_connection
 
+_log = logging.getLogger(__name__)
 _SETTINGS_KEY = "shopping_list"
 
 
@@ -183,7 +186,10 @@ def _commit_to_inventory(items: list) -> tuple:
 
     try:
         inv = get_all_inventory()
-    except Exception as e:
+    except sqlite3.Error as e:
+        # Only the DB can fail a cached inventory read; the caller shows the
+        # message and keeps the shopping list on screen for a retry.
+        _log.exception("购物入库前读取库存失败")
         return False, f"读取库存失败：{e}"
 
     existing: dict = {}
@@ -213,6 +219,9 @@ def _commit_to_inventory(items: list) -> tuple:
             from views.inventory import _ai_parse_inventory
             parsed = _ai_parse_inventory(" ".join(new_text_parts))
         except Exception as e:
+            # Gemini boundary (SDK/httpx/JSON types not enumerable): nothing has
+            # been written yet, the caller shows this message. Trace → log.
+            _log.exception("购物入库 AI 分类失败")
             return False, (f"{len(new_text_parts)} 项新条目分类失败：{e}"
                            f"（未写入任何库存，可安全重试）")
 
@@ -226,6 +235,7 @@ def _commit_to_inventory(items: list) -> tuple:
 
     # ── New items ─────────────────────────────────────────
     ai_added = 0
+    failed: list = []
     if parsed:
         from views.inventory import _INV_CATEGORIES, default_portion_g
 
@@ -252,12 +262,18 @@ def _commit_to_inventory(items: list) -> tuple:
                 elif item_type == "boolean":
                     toggle_in_stock(new_id, True)
                 ai_added += 1
-            except Exception:
-                continue
+            except sqlite3.Error:
+                # Row-level DB failure (constraint, locked). The other items are
+                # already written and the caller clears the list, so a skipped
+                # name has to be named — a bare `continue` made it vanish.
+                _log.exception("购物入库新建条目失败: %s", name)
+                failed.append(name)
 
     msg = f"累加 {len(direct)} 项"
     if ai_added:
         msg += f" · 新建 {ai_added} 项"
+    if failed:
+        msg += f" · ⚠️ 未能新建：{'、'.join(failed)}（请到库存页手动添加）"
     return True, msg
 
 
@@ -471,6 +487,9 @@ def show() -> None:
                         else:
                             st.session_state["shop_ai_error"] = "未解析到任何店和食材"
                     except Exception as e:
+                        # Gemini boundary: stored for the next run (st.rerun
+                        # follows), traceback to the log.
+                        _log.exception("购物清单 AI 解析失败")
                         st.session_state["shop_ai_error"] = f"解析失败：{e}"
                 st.rerun()
 
@@ -547,7 +566,8 @@ def show() -> None:
                                 if k.startswith(f"shop_buy_{sel}_"):
                                     del st.session_state[k]
                             st.session_state.pop(f"shop_buy_err_{sel}", None)
-                            st.success(f"✅ {msg} · 「{sel}」清单已清空")
+                            (st.warning if "⚠️" in msg else st.success)(
+                                f"✅ {msg} · 「{sel}」清单已清空")
                             st.rerun()
                         else:
                             st.session_state[f"shop_buy_err_{sel}"] = msg

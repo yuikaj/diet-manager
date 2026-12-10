@@ -2,9 +2,12 @@
 from __future__ import annotations
 
 import json
+import logging
 import os
 import threading
 from typing import Optional
+
+_log = logging.getLogger(__name__)
 
 _MODEL_NAME = "paraphrase-multilingual-MiniLM-L12-v2"
 _CHROMA_DIR = os.path.join(os.path.dirname(__file__), "..", "data", "chroma")
@@ -176,11 +179,15 @@ def get_indexed_count() -> int:
     try:
         return _get_collection().count()
     except Exception:
+        # Wide on purpose: chromadb/embedder failures are not enumerable, and 0
+        # is the useful answer — the UI then offers 「初始化语义索引」, whose
+        # index_all_recipes() is unguarded and shows the real error. Logged so
+        # the cause is in streamlit.err.log before anyone clicks.
+        _log.exception("读取语义索引数量失败")
         return 0
 
 
 def delete_recipe(recipe_id: str) -> None:
-    try:
-        _get_collection().delete(ids=[recipe_id])
-    except Exception:
-        pass
+    # Raises on failure: the only caller (views/recipes.py delete button) reports
+    # it. Swallowing here left a dead hit in 语义搜索 with no trace anywhere.
+    _get_collection().delete(ids=[recipe_id])

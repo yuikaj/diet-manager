@@ -6,6 +6,7 @@ Back page   — 2×2 recipe execution cards (ingredients + steps per dish) + Mis
 
 Output: ~/Downloads/menu_YYYYMMDD.pdf
 """
+import logging
 import os
 import subprocess
 from datetime import datetime
@@ -16,9 +17,11 @@ from reportlab.lib.pagesizes import letter
 from reportlab.lib.styles import ParagraphStyle
 from reportlab.lib.units import inch
 from reportlab.pdfbase import pdfmetrics
-from reportlab.pdfbase.ttfonts import TTFont
+from reportlab.pdfbase.ttfonts import TTFError, TTFont
 from reportlab.pdfgen import canvas
 from reportlab.platypus import Paragraph
+
+_log = logging.getLogger(__name__)
 
 # ── Chinese font setup ────────────────────────────────────────
 
@@ -43,7 +46,11 @@ def _register_fonts() -> None:
                 pdfmetrics.registerFont(TTFont(_CN_BOLD,  path))
                 _FONT_REG = path
                 return
-            except Exception:
+            except (TTFError, OSError) as e:
+                # Unparseable or unreadable font file → try the next candidate.
+                # Logged because landing on the Helvetica fallback prints every
+                # Chinese glyph on the menu as a box.
+                _log.warning("注册中文字体失败 %s: %s", path, e)
                 continue
     # Fallback: use built-in Helvetica (ASCII only — Chinese will be boxes)
     pdfmetrics.registerFont(pdfmetrics.getFont("Helvetica"))
@@ -489,5 +496,7 @@ def open_pdf(path: str) -> None:
     """Open the generated PDF with the system default viewer."""
     try:
         subprocess.Popen(["open", path])
-    except Exception:
-        pass
+    except OSError as e:
+        # `open` missing or not executable (non-macOS host). The PDF is already
+        # on disk and the caller shows its path plus a download button, so log.
+        _log.warning("自动打开 PDF 失败 (%s): %s", path, e)

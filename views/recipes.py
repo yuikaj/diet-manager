@@ -1,5 +1,6 @@
 """菜谱库 UI"""
 import json
+import logging
 import os
 import re
 from typing import Optional
@@ -19,8 +20,15 @@ try:
         delete_recipe as _sem_delete,
     )
     _SEMANTIC_OK = True
-except Exception:
+    _SEMANTIC_ERR = ""
+except ImportError as e:
+    # Only a missing/broken module belongs here (chromadb and the embedder are
+    # imported lazily inside it). The reason is shown where the search box
+    # would be, instead of the feature silently disappearing.
     _SEMANTIC_OK = False
+    _SEMANTIC_ERR = str(e)
+
+_log = logging.getLogger(__name__)
 
 # ── Constants ─────────────────────────────────────────────────
 
@@ -93,6 +101,8 @@ def _try_index(recipe: dict, ings: list) -> None:
     try:
         index_recipe(recipe, ings)
     except Exception as e:
+        # chromadb/torch failure types are not enumerable; shown next run.
+        _log.exception("语义索引更新失败: %s", recipe.get("name"))
         st.session_state["sem_index_warn"] = (
             f"菜谱已保存，但语义索引没更新（{type(e).__name__}: {e}）。"
             "语义搜索里这道菜可能还是旧内容，可在「🔍 语义搜索」里点重建索引。"
@@ -415,6 +425,8 @@ def _view_ai_onboard() -> None:
                     # Stashed rather than rendered — the st.rerun() below discards
                     # this run's output, so an inline st.error() is never seen and
                     # a quota/JSON failure looks like the button did nothing.
+                    # Gemini boundary, kept wide; traceback to the log.
+                    _log.exception("菜谱 AI 解析失败")
                     st.session_state["ai_ob_err"] = f"解析失败：{e}"
             st.rerun()
         return
@@ -571,6 +583,8 @@ def _view_list() -> None:
                         n = index_all_recipes()
                     st.success(f"✅ 已重建，共 {n} 道")
                     st.rerun()
+    else:
+        st.caption(f"🔍 语义搜索不可用：{_SEMANTIC_ERR}")
 
     # Filters
     fc1, fc2, fc3, fc4 = st.columns([3, 2, 2, 2])
@@ -760,8 +774,14 @@ def _view_detail() -> None:
             if _SEMANTIC_OK:
                 try:
                     _sem_delete(rid)
-                except Exception:
-                    pass
+                except Exception as e:
+                    # chromadb failure types are not enumerable. The recipe is
+                    # gone from the DB either way; what must not stay silent is
+                    # the stale vector, which makes 语义搜索 return a dead hit.
+                    _log.exception("语义索引删除失败: %s", rid)
+                    st.session_state["sem_index_warn"] = (
+                        f"菜谱已删除，但语义索引没同步（{type(e).__name__}: {e}）。"
+                        "语义搜索里它可能还会出现，可在「🔍 语义搜索」里点重建索引。")
             _goto_list()
             st.rerun()
         if dc2.button("取消", width="stretch"):
