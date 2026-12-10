@@ -1,5 +1,6 @@
 import base64
 import hashlib
+import logging
 from datetime import datetime
 from pathlib import Path
 
@@ -13,6 +14,15 @@ import views.plan      as pg_plan
 import views.shopping  as pg_shopping
 import views.wishlist  as pg_wishlist
 import views.tonight   as pg_tonight
+
+# The root logger has no handler under Streamlit (its own loggers don't
+# propagate), so stdlib logging.exception() calls in views/utils would only
+# reach stderr through the bare lastResort handler, without a timestamp. WARNING
+# keeps the volume as before. stderr is logs/streamlit.err.log under launchd.
+logging.basicConfig(
+    level=logging.WARNING,
+    format="%(asctime)s %(levelname)s %(name)s: %(message)s",
+)
 
 MIMI_DIR = Path(__file__).parent / "assets" / "mimi"
 
@@ -150,18 +160,31 @@ def _check_cf_access() -> bool:
         return True
     try:
         import jwt
-        token = (st.context.headers or {}).get("Cf-Access-Jwt-Assertion")
-        if not token:
-            st.error("🔒 未通过 Cloudflare Access 验证（请求缺少 Access 令牌）。"
-                     "如果你是从本机直接访问，请改用 https://diet.<你的域名>。")
-            return False
+    except ImportError:
+        # Configured to verify but unable to: fail closed and name the missing piece.
+        st.error("🔒 已配置 Cloudflare Access 校验，但未安装 PyJWT，拒绝访问。")
+        return False
+    token = (st.context.headers or {}).get("Cf-Access-Jwt-Assertion")
+    if not token:
+        st.error("🔒 未通过 Cloudflare Access 验证（请求缺少 Access 令牌）。"
+                 "如果你是从本机直接访问，请改用 https://diet.<你的域名>。")
+        return False
+    try:
         key = _access_jwk_client().get_signing_key_from_jwt(token).key
         jwt.decode(token, key, algorithms=["RS256"],
                    audience=config.CF_ACCESS_AUD,
                    issuer=f"https://{config.CF_ACCESS_TEAM_DOMAIN}")
         return True
-    except Exception as e:
+    except jwt.PyJWTError as e:
+        # The expected rejections: bad signature / audience / issuer / expiry,
+        # or the JWKS fetch failed (PyJWKClientConnectionError).
         st.error(f"🔒 Cloudflare Access 令牌校验失败：{e}")
+        return False
+    except Exception as e:
+        # Anything else (ssl, socket, malformed header) must still fail closed:
+        # this is the auth gate. Logged so the real cause reaches streamlit.err.log.
+        logging.getLogger(__name__).exception("Cloudflare Access 校验异常")
+        st.error(f"🔒 Cloudflare Access 令牌校验异常：{e}")
         return False
 
 
