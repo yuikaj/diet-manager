@@ -23,7 +23,7 @@ PRD：`diet_system_PRD.md`（实现前读对应 Phase）。**历史决策与踩�
 - 改营养数据整条覆盖，不只改一个字段 — 细分与总量来自不同条目会自相矛盾 — §38b。「4-9-4 反推」只做单条复核，不批量用 — §38d
 - 分类词表：荤素 `纯蛋白/半蛋白半素/纯素`（可空）+ 形态 `菜肴/主食/甜点/早餐/饮料/冷冻/预制`；晚餐推荐只取 `菜肴/主食` — 词表外的值进不了任何桶也筛不出来 — §5/§42b
 - 上限型营养素（钠、饱和脂肪）判色 ✅ <85% / 🟡 85–99% / 🔴 ≥100%；`_bar(warn_at=)` 单顿 0.65、全日 0.85 — 73% 显示 🟡 会被读成「没吃够」 — §39
-- 现役 Gemini：app 内 `gemini-flash-lite-latest`，营养顾问 `gemini-2.5-flash`；`gemini-2.0-flash` 已不可用 — §32
+- 现役 Gemini：app 内 `gemini-flash-lite-latest`，营养顾问与 AI 营养估算 `gemini-2.5-flash`；`gemini-2.0-flash` 已不可用 — §32。**不要给任何调用加 Google Search 工具**：免费层一开搜索就 429，模型本身不受影响 — §54
 
 ### Streamlit 状态
 - 「读 DB → 渲染 widget → 不同就写回」必须把 DB 值编进 key — key 已存在时 `value=` 被忽略，旧值会覆盖 DB 新值 — §25
@@ -41,6 +41,7 @@ PRD：`diet_system_PRD.md`（实现前读对应 Phase）。**历史决策与踩�
 - 「一句话记一天」和「小红书收藏」的解析结果**只预填表单，绝不直接写库** — LLM 猜的值落库是「界面正常、数据已错」的最坏形态 — §52/§53
 - 预填 `fd_*` 必须经 `fd_pending_prefill` → rerun → 在 `restore_fd_state()` 之后、控件创建之前写值并同步 `_keep_fd_*` 镜像 — §53
 - 往购物清单追加只走 `views.shopping.add_items_to_store()`（casefold 去重 + bump 版本） — §52
+- AI 营养预览表只经 `_ai_nutrition_preview(origin, …)` 画，origin 判断不能去掉（`st.tabs` 全部 tab 每轮都渲染，否则同 key 画两次） — §54
 
 ### 测试
 - `.venv/bin/python -m unittest discover -s tests`，改营养/库存/推荐/扣减逻辑后必跑 — §44。做 mutation 验证先确认基线绿、且跑的是自己的测试

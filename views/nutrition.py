@@ -783,13 +783,19 @@ _NUTR_FIELDS = ["kcal", "protein", "fat", "carbs", "sodium", "fiber",
                 "satfat", "monofat", "polyfat"]
 
 
-def _ai_query_nutrition(raw_input: str, use_grounding: bool = True) -> list:
+def _ai_query_nutrition(raw_input: str, names_mode: bool = True) -> list:
     """Extract per-100g nutrition data from free-form text.
 
-    use_grounding=True  → gemini-2.5-flash + Google Search (for food names only, 25 RPD)
-    use_grounding=False → gemini-flash-lite-latest, no tools (for pasted raw data, high quota)
+    names_mode=True  → gemini-2.5-flash from its own knowledge (food names only)
+    names_mode=False → gemini-flash-lite-latest, parse pasted raw data
 
-    Returns list of dicts: {name, en_name, kcal, ..., zinc, source_note}.
+    Neither call uses the Google Search tool any more: Google moved search
+    grounding out of the free tier (2026-12), so every grounded call came back
+    429 RESOURCE_EXHAUSTED regardless of usage while plain model calls kept
+    working. Instead the model rates its own confidence per food; a low one is
+    shown as ❓ in the preview so the user can look that item up by hand.
+
+    Returns list of dicts: {name, en_name, kcal, ..., zinc, confidence, source_note}.
     """
     from dotenv import load_dotenv
     load_dotenv()
@@ -800,25 +806,31 @@ def _ai_query_nutrition(raw_input: str, use_grounding: bool = True) -> list:
     from google import genai
     from google.genai import types
 
-    prompt = f"""你是专业营养数据库编辑。处理下面的输入，提取每 100g 可食部的精确营养数据。
+    if names_mode:
+        task = """【任务】下面是食材/食物名清单（逗号、顿号或换行分隔）。
+**不要联网**，凭你自己的营养学知识给出每 100g 可食部的典型营养值：
+   1. 以 USDA FoodData Central 或中国食物成分表第 6 版里「新鲜/生/原始」条目的典型值为准
+   2. 加工食品（面包、肉松、巧克力、吐司…）按市售常见配方的典型值
+   3. 菜名（牛腩面、盖饭…）按常见做法整体平均每 100g 估算
+   4. **诚实评估把握**：confidence 填 "high" 表示这是常见食物、你很确定典型值；
+      填 "low" 表示你不太确定（地方特产、品牌制品、含义模糊的名字、你只能大致猜）。
+      low 时仍然给出最佳估计，用户会自己再去查证。
+   5. 完全不知道是什么的名字：所有数值填 null，confidence 填 "low"，source_note 说明原因"""
+    else:
+        task = """【任务】下面是从网页/书/包装复制来的成分表原文（已含数值）。
+直接解析原文里的数值，不要用你自己的知识替换它：
+   - 单位换算：千焦→千卡（÷4.184）、毫克↔克 都要对齐到目标单位
+   - 原文若没有某营养素的值，填 null
+   - 一段原文通常对应一个食材，按食材数返回 JSON 元素
+   - confidence 一律填 "high"（数据来自原文）"""
+
+    prompt = f"""你是专业营养数据库编辑。
 
 【用户输入】
 {raw_input}
 
 ━━━━━━━━━━━━━━━━━━━━━━━━━━
-【输入识别】两种形式都支持，自行判断：
-
-**A) 仅食材名清单**（如「黄豆酱、冬瓜、芥兰苗」或换行/逗号分隔）
-→ 使用 Google 搜索查找权威营养数据：
-   1. 优先匹配 USDA FoodData Central 的「新鲜/生/原始」条目（不要罐头/脱水粉/加工品）
-   2. 若 USDA 无合适条目，搜索中国食物成分表第 6 版或其他权威数据库
-   3. 数值确实查不到则填 null（不要瞎编）
-
-**B) 已含营养数据原文**（如从网页/书复制的成分表，带具体数值）
-→ 直接解析原文中的数值，**不必联网搜索**（节省 quota）
-   - 单位换算：千焦→千卡（÷4.184）、毫克↔克 都要对齐到目标单位
-   - 原文若没有某营养素的值，填 null
-   - 一段原文通常对应一个食材，按食材数返回 JSON 元素
+{task}
 
 ━━━━━━━━━━━━━━━━━━━━━━━━━━
 【输出 JSON 数组】每个元素：
@@ -833,37 +845,24 @@ def _ai_query_nutrition(raw_input: str, use_grounding: bool = True) -> list:
   "vitc": 数值, "iron": 数值, "calcium": 数值, "potassium": 数值,
   "vitd": 数值, "vita": 数值, "magnesium": 数值, "zinc": 数值,
   "satfat": 数值, "monofat": 数值, "polyfat": 数值,
-  "source_note": "数据来源说明（如 USDA FDC 170069 / 中国食物成分表第6版 / 解析自原文）"
+  "confidence": "high" 或 "low",
+  "source_note": "依据说明（如 USDA 典型值 / 中国食物成分表 / 市售典型配方 / 解析自原文），low 时写明为什么没把握"
 }}
 
-satfat/monofat/polyfat = 饱和/单不饱和/多不饱和脂肪，三者之和应 ≈ fat；确实查不到就填 null，不要猜 0。
+satfat/monofat/polyfat = 饱和/单不饱和/多不饱和脂肪，三者之和应 ≈ fat；确实不知道就填 null，不要猜 0。
 单位：protein/fat/carbs/fiber/satfat/monofat/polyfat=g, sodium/vitc/iron/calcium/potassium/magnesium/zinc=mg, vitd/vita=µg, kcal=kcal。
 只返回 JSON 数组，不要任何解释文字或 markdown 包裹。
 """
     client = genai.Client(api_key=api_key)
-    if use_grounding:
-        cfg = types.GenerateContentConfig(
-            tools=[types.Tool(google_search=types.GoogleSearch())],
-            temperature=0.1,
-        )
-        model = "gemini-2.5-flash"
-    else:
-        # No tool calls → can use high-quota flash-lite
-        cfg = types.GenerateContentConfig(
-            response_mime_type="application/json",
-            temperature=0.1,
-        )
-        model = "gemini-flash-lite-latest"
-    resp = client.models.generate_content(
-        model=model,
-        contents=prompt,
-        config=cfg,
+    cfg = types.GenerateContentConfig(
+        response_mime_type="application/json",
+        temperature=0.1,
     )
+    model = "gemini-2.5-flash" if names_mode else "gemini-flash-lite-latest"
+    resp = client.models.generate_content(model=model, contents=prompt, config=cfg)
     # resp.text is None when the model produced no text part — most often the
     # answer hit the output limit (17 nutrients × many ingredients is a long
-    # JSON), sometimes a safety stop. Calling .strip() on it surfaced in the UI
-    # as "'NoneType' object has no attribute 'strip'", which says nothing about
-    # what to do next.
+    # JSON), sometimes a safety stop.
     if not resp.text:
         reason = ""
         try:
@@ -877,118 +876,218 @@ satfat/monofat/polyfat = 饱和/单不饱和/多不饱和脂肪，三者之和�
     text = resp.text.strip()
     text = re.sub(r"^```(?:json)?\s*", "", text)
     text = re.sub(r"\s*```$", "", text)
-    # extract first JSON array (grounding sometimes adds prose before)
     m = re.search(r"\[.*\]", text, re.DOTALL)
     if m:
         text = m.group(0)
-    return json.loads(text)
+    rows = json.loads(text)
+    for row in rows:
+        row["confidence"] = "low" if str(row.get("confidence", "high")).lower() == "low" else "high"
+    return rows
+
+
+# ── 待补清单：算过一次就记住，不用背 ──────────────────────────
+# Every 全日营养 computation that hits unknown foods adds them here; the 食材库
+# AI expander offers them back with one click, and anything that has since
+# landed in the cache is pruned. Stored in user_settings so it survives restarts.
+_PENDING_KEY = "pending_nutrition_lookups"
+
+
+def _load_pending() -> dict:
+    """{name: {"first": "YYYY-MM-DD", "last": "YYYY-MM-DD", "count": n}}, pruned
+    of names that are in the cache by now."""
+    conn = get_connection()
+    try:
+        row = conn.execute("SELECT value FROM user_settings WHERE key=?",
+                           (_PENDING_KEY,)).fetchone()
+    finally:
+        conn.close()
+    try:
+        data = json.loads(row["value"]) if row else {}
+    except (json.JSONDecodeError, TypeError):
+        data = {}
+    if not isinstance(data, dict):
+        data = {}
+    cached = set(get_all_cached_names())
+    pruned = {k: v for k, v in data.items() if k not in cached}
+    if pruned != data:
+        _save_pending(pruned)
+    return pruned
+
+
+def _save_pending(data: dict) -> None:
+    conn = get_connection()
+    try:
+        conn.execute("INSERT OR REPLACE INTO user_settings (key, value) VALUES (?, ?)",
+                     (_PENDING_KEY, json.dumps(data, ensure_ascii=False)))
+        conn.commit()
+    finally:
+        conn.close()
+
+
+def _add_pending(names: list) -> None:
+    """Remember unknown foods from a computation (one count per day per name)."""
+    names = [n for n in (names or []) if n and n not in ("—", "")]
+    if not names:
+        return
+    today = datetime.now().strftime("%Y-%m-%d")
+    data = _load_pending()
+    for n in names:
+        e = data.get(n) or {"first": today, "last": "", "count": 0}
+        if e.get("last") != today:
+            e["count"] = int(e.get("count", 0)) + 1
+            e["last"] = today
+        data[n] = e
+    _save_pending(data)
+
+
+def _ai_nutrition_preview(origin: str, key_prefix: str, after_commit=None) -> bool:
+    """Shared preview-and-commit table for AI nutrition rows.
+
+    Renders only when the parked rows (ai_nutr_parsed) were produced by
+    `origin` ("library" or "fullday"): both tabs render on every run, so
+    without the origin check the same table would appear twice with the same
+    widget keys. Returns True when it drew something.
+    """
+    if "ai_nutr_parsed" not in st.session_state \
+            or st.session_state.get("ai_nutr_origin", "library") != origin:
+        return False
+    from db.nutrition import save_to_cache
+
+    parsed = st.session_state["ai_nutr_parsed"]
+    cached_names = set(get_all_cached_names())
+    for row in parsed:
+        tag = "🟢 覆盖" if row.get("name") in cached_names else "🔵 新建"
+        if row.get("confidence") == "low":
+            tag = "❓ 没把握 · " + tag
+        row["状态"] = tag
+
+    col_order = ["状态", "name", "en_name", "source_note"] + _NUTR_FIELDS
+    df = pd.DataFrame(parsed).reindex(columns=col_order)
+    n_low = sum(1 for r in parsed if r.get("confidence") == "low")
+
+    st.caption(
+        "✏️ 数值可在表格中直接编辑。🟢 = 缓存已存在（将覆盖）；🔵 = 新建条目；"
+        "❓ = 模型自己说没把握，**建议你 Google 一下再改数**（source_note 里写了为什么）。"
+    )
+    if n_low:
+        st.info(f"❓ 有 {n_low} 样模型没把握："
+                + "、".join(r["name"] for r in parsed if r.get("confidence") == "low")
+                + "。先查证再入库，或直接入库之后在「✏️ 修正」里改。")
+    edited = st.data_editor(
+        df, width="stretch", hide_index=True,
+        disabled=["状态", "name", "source_note"],
+        num_rows="fixed",
+        key=f"{key_prefix}_editor",
+    )
+
+    bc1, bc2 = st.columns(2)
+    label = "✅ 入库并重新计算" if after_commit else "✅ 入库"
+    if bc2.button(label, type="primary", width="stretch", key=f"{key_prefix}_commit"):
+        saved, names = 0, []
+        for _, row in edited.iterrows():
+            name = str(row["name"])
+            nutrients = {}
+            for k in _NUTR_FIELDS:
+                v = row.get(k)
+                nutrients[k] = None if v is None or pd.isna(v) else float(v)
+            en_name = row.get("en_name")
+            if en_name is None or (isinstance(en_name, float) and pd.isna(en_name)):
+                en_name = None
+            else:
+                en_name = str(en_name)
+            save_to_cache(
+                ingredient_name=name,
+                en_name=en_name,
+                usda_food_id=f"ai_manual_{name}",
+                nutrients=nutrients,
+                source="ai_estimate" if str(row.get("状态", "")).startswith("❓") else "ai_manual",
+            )
+            saved += 1
+            names.append(name)
+        st.session_state.pop("ai_nutr_parsed", None)
+        st.session_state.pop("ai_nutr_origin", None)
+        pend = _load_pending()
+        for n in names:
+            pend.pop(n, None)
+        _save_pending(pend)
+        st.session_state["ai_nutr_done_msg"] = f"✅ 已入库 {saved} 条食材营养"
+        if after_commit:
+            after_commit()          # reruns itself
+        st.rerun()
+    if bc1.button("← 取消", width="stretch", key=f"{key_prefix}_cancel"):
+        st.session_state.pop("ai_nutr_parsed", None)
+        st.session_state.pop("ai_nutr_origin", None)
+        st.rerun()
+    return True
 
 
 def _ai_nutrition_expander() -> None:
-    """⚡ AI 录入营养数据 — paste names → Gemini lookup → preview & commit."""
-    # Auto-expand if there's pending preview state or a sticky error to show
+    """⚡ AI 录入营养数据 — names or pasted text → Gemini → preview & commit."""
+    pending = _load_pending()
     has_state = ("ai_nutr_parsed" in st.session_state
                  or "ai_nutr_error" in st.session_state)
-    with st.expander("⚡ AI 录入营养数据（粘贴食材名，Gemini 联网查询每 100g 营养）",
-                     expanded=has_state):
-        from db.nutrition import save_to_cache
-
-        # Display sticky error from previous run (if any)
+    title = "⚡ AI 录入营养数据（粘贴食材名，模型给出每 100g 典型值；没把握的会标 ❓）"
+    if pending:
+        title += f"　📌 待补 {len(pending)} 样"
+    with st.expander(title, expanded=has_state):
+        if msg := st.session_state.pop("ai_nutr_done_msg", None):
+            st.success(msg)
         if err := st.session_state.get("ai_nutr_error"):
             st.error(err)
             if st.button("✕ 关闭错误提示", key="ai_nutr_err_dismiss"):
                 st.session_state.pop("ai_nutr_error", None)
                 st.rerun()
 
-        # ── Step 2: preview & commit ──────────────────────────
-        if "ai_nutr_parsed" in st.session_state:
-            parsed = st.session_state["ai_nutr_parsed"]
-            cached_names = set(get_all_cached_names())
-
-            for row in parsed:
-                row["状态"] = "🟢 覆盖" if row.get("name") in cached_names else "🔵 新建"
-
-            col_order = ["状态", "name", "en_name", "source_note"] + _NUTR_FIELDS
-            df = pd.DataFrame(parsed).reindex(columns=col_order)
-
-            st.caption(
-                "✏️ 数值可在表格中直接编辑（数据来源仅供参考）。"
-                "🟢 = 缓存已存在（将覆盖）；🔵 = 新建条目。"
-            )
-            edited = st.data_editor(
-                df, width="stretch", hide_index=True,
-                disabled=["状态", "name", "source_note"],
-                num_rows="fixed",
-                key="ai_nutr_editor",
-            )
-
-            bc1, bc2 = st.columns(2)
-            if bc2.button("✅ 入库", type="primary", width="stretch"):
-                saved = 0
-                for _, row in edited.iterrows():
-                    name = str(row["name"])
-                    nutrients = {}
-                    for k in _NUTR_FIELDS:
-                        v = row.get(k)
-                        nutrients[k] = None if v is None or pd.isna(v) else float(v)
-                    en_name = row.get("en_name")
-                    if en_name is None or (isinstance(en_name, float) and pd.isna(en_name)):
-                        en_name = None
-                    else:
-                        en_name = str(en_name)
-                    save_to_cache(
-                        ingredient_name=name,
-                        en_name=en_name,
-                        usda_food_id=f"ai_manual_{name}",
-                        nutrients=nutrients,
-                        source="ai_manual",
-                    )
-                    saved += 1
-                st.session_state.pop("ai_nutr_parsed", None)
-                st.success(f"✅ 已入库 {saved} 条食材营养")
-                st.rerun()
-            if bc1.button("← 重新输入", width="stretch"):
-                st.session_state.pop("ai_nutr_parsed", None)
-                st.rerun()
+        if _ai_nutrition_preview("library", "ai_nutr"):
             return
 
         # ── Step 1: text input ────────────────────────────────
+        if pending:
+            # Names seen as 查不到 in 全日营养; one click puts them in the box.
+            # This block must stay ABOVE the radio and the text_area: it writes
+            # both widgets' keys, which is only allowed before they are
+            # instantiated in this run (CLAUDE.md §35a).
+            top = sorted(pending.items(), key=lambda kv: (-kv[1].get("count", 0), kv[0]))
+            st.caption("📌 全日营养算过、还没补的：" + "、".join(
+                f"{n}×{e.get('count', 1)}" if e.get("count", 1) > 1 else n for n, e in top))
+            if st.button("把这些填进下面的输入框", key="ai_nutr_fill_pending"):
+                st.session_state["ai_nutr_raw"] = "、".join(n for n, _ in top)
+                st.session_state["ai_nutr_mode"] = "🧠 A 模型估算 (仅食材名)"
+                st.rerun()
+
         mode = st.radio(
             "模式",
-            ["🔍 A 联网查询 (仅食材名)", "📋 B 解析原文 (已含数值)"],
+            ["🧠 A 模型估算 (仅食材名)", "📋 B 解析原文 (已含数值)"],
             horizontal=True, key="ai_nutr_mode",
-            help="A 用 gemini-2.5-flash + Google Search（25 次/天）；"
-                 "B 用 gemini-flash-lite-latest 直接解析原文（高配额，更快更准）",
+            help="A 用 gemini-2.5-flash 凭自身知识给典型值，不联网（Google 已把联网搜索改为付费）；"
+                 "B 用 gemini-flash-lite-latest 直接解析你粘贴的成分表原文，最准",
         )
-        use_grounding = mode.startswith("🔍")
+        names_mode = mode.startswith("🧠")
 
-        if use_grounding:
-            placeholder = "黄豆酱、冬瓜、芥兰苗"
-        else:
-            placeholder = (
-                "冬瓜 每100g\n"
-                "能量 11kcal · 蛋白质 0.4g · 脂肪 0.2g · 碳水 2.6g\n"
-                "钠 1.8mg · 膳食纤维 0.7g · 钙 12mg · 钾 78mg · 维C 18mg ..."
-            )
+        placeholder = ("肉松、面包、巧克力、吐司" if names_mode else
+                       "冬瓜 每100g\n"
+                       "能量 11kcal · 蛋白质 0.4g · 脂肪 0.2g · 碳水 2.6g\n"
+                       "钠 1.8mg · 膳食纤维 0.7g · 钙 12mg · 钾 78mg · 维C 18mg ...")
         raw = st.text_area(
-            "输入",
-            height=140,
-            key="ai_nutr_raw",
-            placeholder=placeholder,
-            label_visibility="collapsed",
+            "输入", height=140, key="ai_nutr_raw",
+            placeholder=placeholder, label_visibility="collapsed",
         )
-        if st.button("🔍 AI 查询 / 解析", type="primary", width="stretch",
-                     disabled=not raw.strip()):
+        # No disabled=: the first click after typing would be swallowed (CLAUDE.md §23).
+        if st.button("🧠 AI 查询 / 解析", type="primary", width="stretch", key="ai_nutr_go"):
             st.session_state.pop("ai_nutr_error", None)
-            with st.spinner("Gemini 正在处理…（约 5-15 秒）"):
-                try:
-                    parsed = _ai_query_nutrition(raw.strip(), use_grounding=use_grounding)
-                    if parsed:
-                        st.session_state["ai_nutr_parsed"] = parsed
-                    else:
-                        st.session_state["ai_nutr_error"] = "未解析到任何结果，请检查输入"
-                except Exception as e:
-                    st.session_state["ai_nutr_error"] = f"查询失败：{e}"
+            if not raw.strip():
+                st.session_state["ai_nutr_error"] = "先填点东西再查喵 🐾"
+            else:
+                with st.spinner("Gemini 正在处理…（约 5-15 秒）"):
+                    try:
+                        parsed = _ai_query_nutrition(raw.strip(), names_mode=names_mode)
+                        if parsed:
+                            st.session_state["ai_nutr_parsed"] = parsed
+                            st.session_state["ai_nutr_origin"] = "library"
+                        else:
+                            st.session_state["ai_nutr_error"] = "未解析到任何结果，请检查输入"
+                    except Exception as e:
+                        st.session_state["ai_nutr_error"] = f"查询失败：{e}"
             st.rerun()
 
 
@@ -1589,6 +1688,10 @@ def _do_compute_fullday() -> None:
     with st.spinner("计算全日营养…"):
         result = compute_fullday_silent()
     st.session_state["fd_result"] = result
+    try:
+        _add_pending(result.get("missing"))
+    except Exception:
+        pass   # bookkeeping only; never block the result
     st.rerun()
 
 
@@ -1625,6 +1728,28 @@ def _current_fd_values() -> dict:
     return out
 
 
+def _unknown_foods(parsed: dict) -> list:
+    """Meal items from a parsed day that no lookup tier knows (cache or
+    local_nutrition.json). USDA is not consulted: that is a network call and
+    these are mostly Chinese dish names it would not have anyway."""
+    names = []
+    for meal in ("breakfast", "lunch", "dinner"):
+        for it in (parsed.get(meal) or {}).get("items") or []:
+            n = (it.get("name") or "").strip()
+            if n and n not in names:
+                names.append(n)
+    if not names:
+        return []
+    known = set(get_all_cached_names())
+    try:
+        from utils.nutrition_lookup import _LOCAL_PATH
+        with open(_LOCAL_PATH, encoding="utf-8") as f:
+            known |= {k for k in json.load(f) if not k.startswith("_")}
+    except Exception:
+        pass
+    return [n for n in names if n not in known]
+
+
 def _run_daylog_parse(text: str) -> None:
     """Gemini → plan_prefill → park the result for the next run.
 
@@ -1636,6 +1761,10 @@ def _run_daylog_parse(text: str) -> None:
     try:
         parsed = parse_day_text(text, get_fruits_list())
         values, diff = plan_prefill(parsed, _current_fd_values())
+        unknown = _unknown_foods(parsed)
+        if unknown:
+            diff.append("⚠️ 不在营养库、计算时会按 0 计：" + "、".join(unknown)
+                        + "（点「📊 计算」后可一键让 AI 补）")
     except Exception as e:  # quota, bad JSON, missing key — all land here
         st.session_state["fd_daylog_err"] = f"解析失败：{e}"
         return
@@ -1831,12 +1960,31 @@ def _tab_fullday() -> None:
     # Unknown foods were being added as a confident 0 with nothing on screen to
     # say so. Most likely to bite on 外食, whose contents are by definition not
     # in the ingredient library.
+    if msg := st.session_state.pop("ai_nutr_done_msg", None):
+        st.success(msg + "，已重新计算 👇")
     if miss := res.get("missing"):
         st.warning(
             f"⚠️ 这 {len(miss)} 样在营养库里查不到，上面的合计把它们**按 0 计**了："
-            f"**{'、'.join(miss)}**\n\n"
-            "→ 到「🗄️ 食材库 → ⚡ AI 录入营养数据」补上，再点一次「📊 计算今日全日营养」。"
+            f"**{'、'.join(miss)}**"
         )
+        if err := st.session_state.get("fd_ai_err"):
+            st.error(err)
+        if not _ai_nutrition_preview("fullday", "fd_ai", after_commit=_do_compute_fullday):
+            st.caption("模型凭自身知识给每 100g 典型值（不联网），没把握的会标 ❓ 让你自己查；"
+                       "入库前你还能改数。已记进「🗄️ 食材库」的待补清单，现在不补也不会忘。")
+            if st.button(f"⚡ 用 AI 补这 {len(miss)} 样", key="fd_ai_fill", type="primary"):
+                st.session_state.pop("fd_ai_err", None)
+                with st.spinner("Gemini 正在估算…（约 5-15 秒）"):
+                    try:
+                        parsed = _ai_query_nutrition("、".join(miss), names_mode=True)
+                        if parsed:
+                            st.session_state["ai_nutr_parsed"] = parsed
+                            st.session_state["ai_nutr_origin"] = "fullday"
+                        else:
+                            st.session_state["fd_ai_err"] = "模型没有返回任何条目，换个说法再试？"
+                    except Exception as e:
+                        st.session_state["fd_ai_err"] = f"AI 估算失败：{e}"
+                st.rerun()
 
     # ── Save ──────────────────────────────────────────────────
     today = datetime.now().strftime("%Y-%m-%d")

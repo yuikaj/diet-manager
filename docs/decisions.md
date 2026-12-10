@@ -669,3 +669,12 @@ expander 是 `<details>`，一搜五个 tab 的匹配块全展开；命中还可
 - 已知限制：外食克重是估的；「牛腩面」这类菜名多半不在营养库，按 0 计并列在「⚠️ 查不到」里，要去食材库 AI 录入补。
 - 测试打桩点：`utils.day_parser.parse_day_text`（调用时才 import，patch 模块属性即可）；USDA 用 `utils.nutrition_lookup._fetch_usda`。
 - 快捷指令模板：`https://<站点>/?page=nutrition&log=<URL编码文本>`（听写 → URL 编码 → 打开 URL）。
+
+### 54. AI 营养录入不再联网 + 「查不到」就地补、就地重算 + 待补清单（2026-12-09）
+
+- **Google Search grounding 已从 Gemini 免费层拿掉**：带搜索工具的调用一律 429 RESOURCE_EXHAUSTED（错误里没有任何配额字段，等于配额为零），不带工具的同一模型正常。官方文档现在写搜索按次计费、Gemini 3+ 每月 5000 次免费但要绑账单。所以 `_ai_query_nutrition()` 的 A 模式改为 `gemini-2.5-flash` 凭自身知识给每 100g 典型值，prompt 要求模型对每样食物给 `confidence: high/low`，low 时仍给最佳估计并在 `source_note` 说明原因；预览表里标 ❓，提示用户自己 Google 后改数，入库时 source 记 `ai_estimate`（high 的仍是 `ai_manual`）。实测「肉松、面包、巧克力、吐司、牛腩面」全部 high 且数值合理，编造的「阿婆家的秘制酱」正确判 low 且全 null。若将来绑了账单想恢复联网，只需在 names 模式的 config 里加回 `tools=[types.Tool(google_search=...)]`。
+- **就地补**：全日营养结果区的「查不到」warning 下有「⚡ 用 AI 补这 N 样」，直接把缺失名字喂给同一个函数，预览表就地展开，按钮是「✅ 入库并重新计算」，入库后自动调 `_do_compute_fullday()`。预览/入库逻辑收在 `_ai_nutrition_preview(origin, key_prefix, after_commit)`，食材库 tab 和全日 tab 共用；**origin 判断不能去掉**：`st.tabs` 的所有 tab 每轮都渲染，没有它同一张表会在两个 tab 各画一次、widget key 重复。
+- **待补清单**：`user_settings.pending_nutrition_lookups`（`{name: {first, last, count}}`），`_do_compute_fullday()` 每次把 `missing` 记进去（同名每天只计一次），`_load_pending()` 读的时候自动剔除已进缓存的名字，入库也会 pop。食材库 AI expander 标题显示「📌 待补 N 样」，一键填进输入框。**填入按钮必须放在 radio 和 text_area 之前**：它同时写两个控件的 key，放在后面会抛「cannot be modified after the widget is instantiated」（§35a，AppTest 抓到的）。
+- 「一句话记一天」的对照列表末尾现在会提前列出「不在营养库」的食物名（查缓存 + `local_nutrition.json`，不查 USDA）。
+- 测试提示：AppTest 的 `at.get("data_editor")` 拿不到 data_editor 元素，验证表格存在要靠它承载的按钮能点、入库结果落库。
+- 顺带发现：「肉松」「吐司」其实在 `local_nutrition.json` 里，`lookup_ingredient` 能查到；用户那天报的查不到可能是名字形式不同（如「肉松面包」）。
