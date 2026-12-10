@@ -531,7 +531,7 @@ def _view_list() -> None:
         _goto_ai_onboard()
         st.rerun()
     if nbcol.button("🗄️ 食材营养库", width="stretch"):
-        st.session_state["_nav_pending"] = "📊 营养分析"
+        st.session_state["_nav_pending"] = "nutrition"   # slug, see app.py PAGES
         st.rerun()
 
     # ── Semantic search ──────────────────────────────────────

@@ -37,7 +37,7 @@ PRD：`diet_system_PRD.md`（实现前读对应 Phase）。**历史决策与踩�
 - `plan_deducted` 从 `last_cooked` 补种，跨午夜整体重置 — session state 撑不住刷新/重启，而扣减是永久写入 — §22
 
 ### 深链与 AI 预填
-- `?page=<slug>` 只在首次加载选页；各页自己读 `?log=`/`?wish=`，处理完必须 `st.query_params.pop()`，否则刷新再触发 — §50
+- 每页有真实路径 `/<slug>`（`st.navigation`，slug 见 `app.py` `PAGE_SPECS`）；各页自己读 `?log=`/`?wish=`，处理完必须 `st.query_params.pop()`，否则刷新再触发；`/?page=<slug>&…` 旧格式由 app.py 重定向（`st.switch_page` 会清空 query string，其余参数经 `_deeplink_params` 搬运） — §50/§59
 - 「一句话记一天」和「小红书收藏」的解析结果**只预填表单，绝不直接写库** — LLM 猜的值落库是「界面正常、数据已错」的最坏形态 — §52/§53
 - 预填 `fd_*` 必须经 `fd_pending_prefill` → rerun → 在 `restore_fd_state()` 之后、控件创建之前写值并同步 `_keep_fd_*` 镜像 — §53
 - 往购物清单追加只走 `views.shopping.add_items_to_store()`（casefold 去重 + bump 版本） — §52
@@ -70,7 +70,7 @@ PRD：`diet_system_PRD.md`（实现前读对应 Phase）。**历史决策与踩�
 
 | 路径 | 说明 |
 |------|------|
-| `app.py` | 单页 Streamlit 入口，侧边栏导航，支持 `_nav_pending` 跨页跳转；设置页内联在此 |
+| `app.py` | `st.navigation` 多页路由，slug 即路径（`/inventory`、`/nutrition`…）；`_nav_pending`=slug 跨页跳转；`/?page=` 旧深链重定向；设置页 `_page_settings()` 在此（decisions §59） |
 | `db/init_db.py` | SQLite schema 初始化（幂等），含 migration（编号到 **18**，7 空缺，编号与物理顺序不一致，decisions §42a/§57） |
 | `db/recipes.py` | 菜谱/食材 CRUD，含 `condiment_ratio`、`serving_ratio`、`en_name`/`en_desc`/`zh_desc` |
 | `db/inventory.py` | 库存 CRUD，含 `portion_weight_g`、`is_frozen`、`is_perishable`；`set_quantity(…, reason=cook/waste/restock/manual)` 是份数唯一写入口，写 `inventory_log` 流水（decisions §57） |

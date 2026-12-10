@@ -200,78 +200,47 @@ def _init_database_once():
 
 _init_database_once()
 
-# ── Navigation ────────────────────────────────────────────────
-PAGES = {
-    "🍽️ 今夜のおすすめ": "tonight",
-    "📦 库存": "inventory",
-    "🍳 菜谱库": "recipes",
-    "🌌 食愿之书": "wishlist",
-    "📋 购物清单": "shopping",
-    "📅 今日规划": "plan",
-    "📊 营养分析": "nutrition",
-    "⚙️ 设置": "settings",
-}
 
-# Resolve any pending programmatic navigation BEFORE the radio is created.
-if "_nav_pending" in st.session_state:
-    target = st.session_state.pop("_nav_pending")
-    if target in PAGES:
-        st.session_state["_nav_radio"] = target
+# ── Pages & routing ──────────────────────────────────────────
+# One real URL per page (/inventory, /nutrition, ...) via st.navigation, so the
+# browser's back/forward buttons and the iPhone edge-swipe move between pages
+# instead of leaving the site. The slug is both the url_path and the value other
+# views put in st.session_state["_nav_pending"] to request a hop (decisions §59).
+#
+# PAGE_SPECS / DEFAULT_SLUG / split_deeplink() are plain Python on purpose:
+# tests/test_routing.py pulls them out of this file with `ast` and checks them
+# without starting Streamlit.
+PAGE_SPECS = (
+    # (slug, title, icon)
+    ("tonight",   "今夜のおすすめ", "🍽️"),
+    ("inventory", "库存",           "📦"),
+    ("recipes",   "菜谱库",         "🍳"),
+    ("wishlist",  "食愿之书",       "🌌"),
+    ("shopping",  "购物清单",       "📋"),
+    ("plan",      "今日规划",       "📅"),
+    ("nutrition", "营养分析",       "📊"),
+    ("settings",  "设置",           "⚙️"),
+)
+DEFAULT_SLUG = "tonight"
+_DEEPLINK_STASH = "_deeplink_params"
 
-# Deep links, for iPhone shortcuts: ?page=nutrition opens that page on first
-# load (slugs are the PAGES values). Only when no page has been chosen yet,
-# so the sidebar still works afterwards. Each view reads its own extra params
-# (e.g. ?log=…, ?wish=…) once it is on screen.
-if "_nav_radio" not in st.session_state:
-    _slug = st.query_params.get("page")
-    _label = next((k for k, v in PAGES.items() if v == _slug), None)
-    if _label:
-        st.session_state["_nav_radio"] = _label
 
-with st.sidebar:
-    avatar_tag = _mimi_img_tag("avatar.jpg", "mimi-avatar")
-    if avatar_tag:
-        st.markdown(f'<span class="mimi-avatar-wrap">{avatar_tag}</span>'
-                    f'&nbsp;&nbsp;<span style="font-size:1.75rem;'
-                    f'font-weight:600;vertical-align:middle;">喵喵亭</span>',
-                    unsafe_allow_html=True)
-    else:
-        st.title("🐈 喵喵亭")
-    st.divider()
-    page_label = st.radio("导航", list(PAGES.keys()),
-                          key="_nav_radio", label_visibility="collapsed")
+def split_deeplink(params, slugs):
+    """Pre-st.navigation deep links looked like ``/?page=nutrition&log=…``.
 
-    motd_tag = _mimi_of_the_day()
-    if motd_tag:
-        st.divider()
-        st.caption("今日份喵喵 🐾")
-        st.markdown(motd_tag, unsafe_allow_html=True)
+    Returns ``(slug, extras)``: the requested page slug when ``page`` names a
+    known page (else None), and every other param as a plain dict — those must
+    survive the hop, because ``st.switch_page`` wipes the query string. The
+    ``page`` key itself is never part of ``extras``.
+    """
+    slug = params.get("page")
+    extras = {k: v for k, v in params.items() if k != "page"}
+    if slug not in slugs:
+        slug = None
+    return slug, extras
 
-page = PAGES[page_label]
 
-# ── Page stubs (filled in Phase 2+) ──────────────────────────
-if page == "tonight":
-    pg_tonight.show()
-
-elif page == "inventory":
-    pg_inventory.show()
-
-elif page == "recipes":
-    pg_recipes.show()
-
-elif page == "plan":
-    pg_plan.show()
-
-elif page == "shopping":
-    pg_shopping.show()
-
-elif page == "wishlist":
-    pg_wishlist.show()
-
-elif page == "nutrition":
-    pg_nutrition.show()
-
-elif page == "settings":
+def _page_settings() -> None:
     st.title("⚙️ 设置")
 
     from db.init_db import get_connection, DB_PATH
@@ -360,3 +329,70 @@ elif page == "settings":
     col3.metric("用户设置", counts["user_settings"])
     # Relative to the project: the absolute form put the account name on screen.
     st.caption(f"数据库：`{DB_PATH.relative_to(DB_PATH.parents[1])}`（项目目录下）")
+
+
+_PAGE_FUNCS = {
+    "tonight":   pg_tonight.show,
+    "inventory": pg_inventory.show,
+    "recipes":   pg_recipes.show,
+    "wishlist":  pg_wishlist.show,
+    "shopping":  pg_shopping.show,
+    "plan":      pg_plan.show,
+    "nutrition": pg_nutrition.show,
+    "settings":  _page_settings,
+}
+
+PAGES = {
+    slug: st.Page(_PAGE_FUNCS[slug], title=title, icon=icon,
+                  url_path=slug, default=(slug == DEFAULT_SLUG))
+    for slug, title, icon in PAGE_SPECS
+}
+
+# position="hidden": the built-in nav would sit above the brand block in the
+# sidebar; we draw our own links below it with st.page_link instead. Routing,
+# URLs and history still come from st.navigation.
+pg = st.navigation(list(PAGES.values()), position="hidden")
+
+# Programmatic hop requested by another view (e.g. 菜谱库 → 营养分析). Views set
+# the slug and st.rerun(); they must not import app.py.
+if "_nav_pending" in st.session_state:
+    _target = st.session_state.pop("_nav_pending")
+    if _target in PAGES and PAGES[_target] is not pg:
+        st.switch_page(PAGES[_target])
+
+# Old-format deep link ``/?page=<slug>&log=…`` (phone shortcuts saved before the
+# routing change): redirect to the real path. st.switch_page clears the query
+# string, so the other params ride along in session_state and are written back
+# below, on the target page, before it runs.
+if "page" in st.query_params:
+    _slug, _extras = split_deeplink(st.query_params.to_dict(), PAGES)
+    st.query_params.pop("page", None)
+    if _slug and PAGES[_slug] is not pg:
+        if _extras:
+            st.session_state[_DEEPLINK_STASH] = _extras
+        st.switch_page(PAGES[_slug])
+
+if _DEEPLINK_STASH in st.session_state:
+    for _k, _v in st.session_state.pop(_DEEPLINK_STASH).items():
+        st.query_params[_k] = _v
+
+with st.sidebar:
+    avatar_tag = _mimi_img_tag("avatar.jpg", "mimi-avatar")
+    if avatar_tag:
+        st.markdown(f'<span class="mimi-avatar-wrap">{avatar_tag}</span>'
+                    f'&nbsp;&nbsp;<span style="font-size:1.75rem;'
+                    f'font-weight:600;vertical-align:middle;">喵喵亭</span>',
+                    unsafe_allow_html=True)
+    else:
+        st.title("🐈 喵喵亭")
+    st.divider()
+    for _p in PAGES.values():
+        st.page_link(_p, label=_p.title, icon=_p.icon)
+
+    motd_tag = _mimi_of_the_day()
+    if motd_tag:
+        st.divider()
+        st.caption("今日份喵喵 🐾")
+        st.markdown(motd_tag, unsafe_allow_html=True)
+
+pg.run()
