@@ -678,3 +678,22 @@ expander 是 `<details>`，一搜五个 tab 的匹配块全展开；命中还可
 - 「一句话记一天」的对照列表末尾现在会提前列出「不在营养库」的食物名（查缓存 + `local_nutrition.json`，不查 USDA）。
 - 测试提示：AppTest 的 `at.get("data_editor")` 拿不到 data_editor 元素，验证表格存在要靠它承载的按钮能点、入库结果落库。
 - 顺带发现：「肉松」「吐司」其实在 `local_nutrition.json` 里，`lookup_ingredient` 能查到；用户那天报的查不到可能是名字形式不同（如「肉松面包」）。
+
+### 55. 食材同义词表：比对走规范名、显示用原名（2026-12-09）
+
+菜谱食材名和库存名是精确字符串比对，「猪五花」/「五花肉」、「西兰花」/「西蓝花」在四个比对点都被判成缺料。量化（DB 快照）：库存 202 个名字、菜谱主料 346 个名字；精确匹配 177，**39 个只是写法不同**，130 个真对不上（牛奶、排骨、猪颈肉、蒜…库存根本没有行）。晚餐「仅显示可做的菜」从 52 → 55 道。
+- 比对只住在 `utils/inventory_state.py`：`canonical(name)`（去空格 + 查 `data/ingredient_aliases.json`，查不到原样返回）、`same_ingredient(a, b)`，`available_names()` 同时含库存原名与规范名。四个比对点 `plan._can_make`、`plan._compute_deductions`、`wishlist._missing_ingredients`、`recommender` 选菜池/易坏/囤货加权全部比 `canonical(菜谱名)`；**view 里不许再写一份归一**（§33b/§44 延伸）。显示、缺料清单、购物清单仍用菜谱原名。
+- 别名表 `{"规范名": [别名…]}`，规范名用库存的写法；只收确定同物的 28 组，宁漏勿错：错配会让「仅显示可做的菜」放出做不了的菜、让缺料清单漏项。规范名永不作为别名键，避免链式折叠。
+- 扣减回退规则：精确名优先；规范名本身的行优先于折叠到它的行（葱 优先于 香葱）；按 item id 去重（同一顿「五花肉」+「猪五花」只扣一次）；`covered` 也走规范名。
+- 维护：先跑 `scripts/report_ingredient_aliases.py --dry-run` 看候选对，不凭记忆加。**待用户定的 33 对**（香菇→干香菇、鸡腿→鸡腿肉、排骨→猪小排/猪大排、猪颈肉→猪梅肉、咸蛋黄→咸蛋、豆腐干→香干、蟹肉→蟹肉棒、牛肋排、大葱→葱、荷包蛋/蛋黄→鸡蛋、芋泥→芋头，及黄鱼/鱼片/高汤/豌豆/玉米/粉条/辣椒/甜椒/紫菜/冬笋/腊肉/鳝丝/羊肩排/辛拉面/龙岗鸡/意面 等二选一）未动。菜谱里「五花肉/猪梅肉」这类斜杠「任一即可」别名表表达不了，要改菜谱。库存自身的重复行（土豆/洋葱/白菜 跨分类；海米/虾皮；葱/香葱/葱花；姜/生姜）也未动。
+- 库存页 `_quick_find` 搜别名会提示「在库存里叫「X」」并列出规范名的行。
+- 测试 fixture 里 quantity 行的 `in_stock` 要写 `None`（真实 DB 98 行全是 NULL），写 1 会让 0 份的行被判有货。`tests/test_inventory_grouping.py` 新增 19 个，全量 86。
+
+### 56. `views/nutrition.py` 拆成包（2026-12-09）
+
+2620 行单文件 → `views/nutrition/` 7 个子模块（settings / state / engine / calc / library / fullday / history）+ `__init__.py` 重导出，纯移动：88 个顶层定义用 `ast.get_source_segment` 逐字比对一致，差额全是 import 头和 docstring。
+- 外部 `from views.nutrition import X` 全部经 `__init__.py`，调用方（`app.py`、`views/plan.py`、`views/tonight.py`）一行未改。
+- **测试 patch 必须打到名字实际所在的子模块**（`views.nutrition.engine.get_ingredients`、`views.nutrition.engine.get_supplements`），patch 包属性不会被函数的全局查找看到；不要为旧路径在 `__init__` 里做代理函数。AppTest 的「⚡ 用 AI 补」流程打桩点是 `views.nutrition.fullday._ai_query_nutrition`。
+- 依赖方向：settings / state / library ← engine ← calc ← fullday / history，不要反向 import。`_mirror_to_local` 与 `_COL_TO_KEY` 同住 `library.py`（它读的是食材库表的列映射）。
+- `git mv` 钉不住历史：改名识别按内容相似度，`-M` 把 `library.py` 认作改名目标；追历史用 `git log --follow -M20%` 或直接看拆分前的 commit `bcebcf9^`。
+- 验证手法可复用：ast 源段逐字比对 + symtable 未定义名检查，比肉眼对 diff 可靠。

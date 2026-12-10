@@ -17,7 +17,7 @@ PRD：`diet_system_PRD.md`（实现前读对应 Phase）。**历史决策与踩�
 - 不要复活爬虫/批量清洗脚本 — 批量改菜谱要写新的：category 合并不覆盖、写 active/idle、难度词表 `简单/中等/繁琐`、带 `--dry-run` — §1/§42f
 
 ### 营养数据
-- 四个口径单一入口不许复制：`recipe_ings_for_two()`、`is_available()/available_names()`、`wok_minutes()`、`recipes.condiment_ratio` — 每条规则复制到多处后都漂移过 — §33b/§35b/§35c/§44
+- 五个口径单一入口不许复制：`recipe_ings_for_two()`、`is_available()/available_names()`、`canonical()`（食材同义词折叠，比对走规范名、显示用原名）、`wok_minutes()`、`recipes.condiment_ratio` — 每条规则复制到多处后都漂移过 — §33b/§35b/§35c/§44/§55
 - 缺数据存 NULL 不存 0；确实不含才填 0 — UI 靠 NULL 区分「没吃到」和「没数据」 — §27/§36a
 - `local_nutrition.json` 是人工修正层、凌驾 USDA；改人工数据必须 SQLite 缓存 + json 两层同时写（`_mirror_to_local`/`upsert_local_entry`） — 缓存 shadow json，只改一层清缓存就退回 — §36/§42c。`source=manual_verified/product_label` 受 `--force` 保护 — §42e
 - 改营养数据整条覆盖，不只改一个字段 — 细分与总量来自不同条目会自相矛盾 — §38b。「4-9-4 反推」只做单条复核，不批量用 — §38d
@@ -78,7 +78,8 @@ PRD：`diet_system_PRD.md`（实现前读对应 Phase）。**历史决策与踩�
 | `utils/cache.py` | `st.cache_data`/`st.cache_resource` 缓存层，包 `get_all_recipes`/`get_all_inventory`/`get_all_ingredients_grouped` 及写操作自动失效（decisions §17/§25） |
 | `utils/nutrition_lookup.py` | 3 层 + 兜底营养查询核心，`calc_nutrition_with_breakdown` 返回含 USDA 链接的明细（decisions §3/§33c） |
 | `utils/recommender.py` | 加权随机推荐器，2-pass + slot 填充（1凉拌+2热菜+1汤）；占锅判定 `wok_minutes()`（decisions §6/§35） |
-| `utils/inventory_state.py` | 库存可用性单一判据（`is_available`/`available_names`/`HIGH_STOCK_PORTIONS`），四处共用（decisions §35b） |
+| `utils/inventory_state.py` | 库存可用性单一判据（`is_available`/`available_names`/`HIGH_STOCK_PORTIONS`）+ 食材同义词 `canonical()`/`same_ingredient()`，表在 `data/ingredient_aliases.json`，四处共用（decisions §35b/§55） |
+| `scripts/report_ingredient_aliases.py` | 只读：菜谱主料 vs 库存名的匹配报告，列候选别名对，加别名前先跑它（decisions §55） |
 | `utils/day_parser.py` | 一句话记一天：`parse_day_text()` 唯一 Gemini 调用，`plan_prefill()` 纯函数映射到 `fd_*`（decisions §53） |
 | `utils/semantic_search.py` | ChromaDB 语义搜索，`paraphrase-multilingual-MiniLM-L12-v2`，持久化于 `./data/chroma` |
 | `utils/nutrition_advisor.py` | Gemini 营养顾问，3次/天限制存于 `user_settings` |
@@ -114,7 +115,7 @@ PRD：`diet_system_PRD.md`（实现前读对应 Phase）。**历史决策与踩�
 | `scripts/ai_fill_micronutrients.py` | Gemini 按用量排序补维A/镁/锌等，`--nutrient vita --top 40`（decisions §36） |
 | `scripts/repair_curated_drift.py` | 把缓存里的人工修正写回 `local_nutrition.json`，幂等（decisions §42c） |
 | `tests/test_nutrition_math.py` | 算术口径回归测试（decisions §44） |
-| `tests/test_inventory_grouping.py` | 库存分组/可用性判据测试 |
+| `tests/test_inventory_grouping.py` | 库存分组/可用性判据/同义词折叠测试（decisions §55） |
 | `tests/test_plan_deduction.py` | 今日规划扣减与营养记录逻辑测试，28 个（decisions §51） |
 
 ---

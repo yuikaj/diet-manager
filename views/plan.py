@@ -464,7 +464,7 @@ def _print_pdf(recipes_by_id: dict) -> None:
 
 
 def _print_control_center() -> None:
-    """Cross-page state console — same keys as views/nutrition.py.
+    """Cross-page state console — same keys as views/nutrition/state.py.
     Streamlit binds widgets with identical keys to the same session_state slot,
     so edits here flow into the 营养分析 tab automatically and vice versa.
     The restore/remember pair keeps them alive across visits to OTHER pages,

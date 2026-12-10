@@ -12,7 +12,7 @@ it was corrected away from.
   茄子    satfat+mono+poly = 0.497 g against a 0.2 g total — physically impossible;
           the breakdown came from a different USDA entry than the total did.
 
-Going forward `views/nutrition._mirror_to_local()` writes both tiers on every
+Going forward `views/nutrition/library._mirror_to_local()` writes both tiers on every
 manual edit, so this class of drift can't reopen. Safe to re-run; idempotent.
 
     .venv/bin/python scripts/repair_curated_drift.py --dry-run

@@ -54,7 +54,7 @@ _NUTRIENTS = {
 }
 
 
-# Recipe-import artefacts that aren't ingredients (mirrors views/nutrition.py).
+# Recipe-import artefacts that aren't ingredients (mirrors views/nutrition/library.py).
 _JUNK_PREFIXES = ("步骤", "详见", "比例", "见步骤", "以上", "备注")
 _JUNK_EXACT = {"配菜", "食材", "主料", "辅料", "其他", "适量"}
 

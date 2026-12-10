@@ -27,7 +27,7 @@ import os
 import re
 from typing import Optional
 
-# ── Shared constants with views/nutrition.py ──────────────────
+# ── Shared constants with views/nutrition/engine.py ──────────────────
 # Spelled here (not imported) so this module never imports streamlit.
 STAPLE_RICE = "🍚 白米饭"
 STAPLE_NONE = "🚫 不吃主食"

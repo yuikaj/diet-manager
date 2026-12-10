@@ -5,7 +5,7 @@ get/update_default_preset() helpers that read them are gone. Those were the
 PRD-era hardcoded breakfast/lunch numbers whose micronutrients were badly wrong
 (维A 60µg against a real ~630µg, 镁 80mg against ~275mg) — the main reason those
 two nutrients looked permanently deficient. 早午餐 now goes through the nutrition
-engine from the real ingredient lists in views/nutrition.py (_BFST_INGS /
+engine from the real ingredient lists in views/nutrition/engine.py (_BFST_INGS /
 _LUNCH_INGS), so it tracks the ingredient database as that improves. Nothing
 called these any more; leaving them here was an invitation to wire the wrong
 numbers back in. The meal_presets table itself is untouched.
