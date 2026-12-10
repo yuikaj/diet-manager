@@ -31,7 +31,7 @@ from .engine import (                                      # plan.py, tonight.py
     _warn_unparsed, recipe_ings_for_two, compute_fullday, compute_fullday_silent,
     get_pdf_nutrition_dict,
 )
-from .library import ingredient_fix_form                   # views/plan.py
+from .library import ingredient_fix_form, show_mirror_error  # views/plan.py
 from .fullday import _tab_fullday
 from .calc import _tab_calc, _tab_lookup
 from .library import _tab_food_library
@@ -45,7 +45,7 @@ __all__ = [
     "_DINNER_PROTEIN_SHARE", "_protein_target", "_parse_placeholder", "_unparsed_lines",
     "_warn_unparsed", "recipe_ings_for_two", "compute_fullday", "compute_fullday_silent",
     "get_pdf_nutrition_dict",
-    "ingredient_fix_form",
+    "ingredient_fix_form", "show_mirror_error",
 ]
 
 
@@ -54,6 +54,7 @@ __all__ = [
 def show() -> None:
     st.title("📊 营养分析")
     st.caption("四级降级查询：SQLite 缓存 → local_nutrition.json → USDA API → 未找到")
+    show_mirror_error()   # a parked local_nutrition.json mirror failure (library._mirror_to_local)
 
     tab1, tab2, tab3, tab4, tab5 = st.tabs(
         ["🌅 全日营养", "🍽️ 菜谱营养计算", "🔍 食材查询", "🗄️ 食材库", "📈 历史记录"]

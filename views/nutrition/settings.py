@@ -2,8 +2,11 @@
 reference constants they build on: the DRI table, macro energy split, calorie
 target, daily supplements and the fruit list. No streamlit in this module."""
 import json
+import logging
 
 from db.init_db import get_connection
+
+_log = logging.getLogger(__name__)
 
 # ── Daily Reference Intake — per person / day ─────────────────
 # FDA Daily Values, which are all defined against a 2000 kcal reference diet.
@@ -22,16 +25,22 @@ _SATFAT_ENERGY_LIMIT = 0.10
 
 def get_macro_split() -> dict:
     """Macro energy shares (%) from user_settings, falling back to defaults."""
+    conn = get_connection()
     try:
-        conn = get_connection()
         rows = {r["key"]: r["value"] for r in conn.execute(
             "SELECT key, value FROM user_settings WHERE key LIKE 'macro_pct_%'"
         ).fetchall()}
+    finally:
         conn.close()
+    try:
         split = {k: float(rows.get(f"macro_pct_{k}", _MACRO_DEFAULTS[k])) for k in _MACRO_KEYS}
-        return split if abs(sum(split.values()) - 100.0) < 0.5 else dict(_MACRO_DEFAULTS)
-    except Exception:
+    except (ValueError, TypeError):
+        # Only a non-numeric stored value deserves the default; a DB error now
+        # propagates (every other page would be failing too). Logged so a
+        # corrupt row gets found instead of being silently re-defaulted forever.
+        _log.warning("user_settings.macro_pct_* 不是数字，回退默认值: %r", rows)
         return dict(_MACRO_DEFAULTS)
+    return split if abs(sum(split.values()) - 100.0) < 0.5 else dict(_MACRO_DEFAULTS)
 
 
 def save_macro_split(protein_pct: float, fat_pct: float, carbs_pct: float) -> None:
@@ -78,13 +87,18 @@ def get_supplements() -> dict:
     so without this the DRI bars stay permanently red and stop being informative.
     Stored as {nutrient_key: amount_per_day} in the same units as the DRI table.
     """
+    conn = get_connection()
     try:
-        conn = get_connection()
         row = conn.execute("SELECT value FROM user_settings WHERE key=?",
                            (_SUPPLEMENTS_KEY,)).fetchone()
+    finally:
         conn.close()
+    try:
         return json.loads(row["value"]) if row and row["value"] else {}
-    except Exception:
+    except (ValueError, TypeError):
+        # Corrupt JSON in the row → computed as 'no supplements', but logged;
+        # DB errors propagate (see get_macro_split).
+        _log.warning("user_settings.%s 不是合法 JSON，按无补剂计算", _SUPPLEMENTS_KEY)
         return {}
 
 
@@ -105,13 +119,18 @@ def get_kcal_target() -> float:
     nothing ever read it — every DRI bar was scored against the hardcoded 2000,
     so the "% 达标" figure ignored the user's actual target entirely.
     """
+    conn = get_connection()
     try:
-        conn = get_connection()
         row = conn.execute("SELECT value FROM user_settings WHERE key=?",
                            ("target_kcal_per_day",)).fetchone()
+    finally:
         conn.close()
+    try:
         return float(row["value"]) if row and row["value"] else _DRI["kcal"]
-    except Exception:
+    except (ValueError, TypeError):
+        # Non-numeric target → reference 2000 kcal, logged; DB errors propagate.
+        _log.warning("user_settings.target_kcal_per_day 不是数字 (%r)，回退 %s",
+                     row["value"], _DRI["kcal"])
         return _DRI["kcal"]
 
 

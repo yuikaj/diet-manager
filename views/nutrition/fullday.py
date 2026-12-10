@@ -3,6 +3,8 @@ compute / save, and the inline「⚡ 用 AI 补这 N 样」flow (decisions §10/
 
 AppTest patches `views.nutrition.fullday._ai_query_nutrition` for the ⚡ flow."""
 import json
+import logging
+import sqlite3
 from datetime import datetime
 
 import streamlit as st
@@ -20,6 +22,8 @@ from .engine import (
 )
 from .calc import _bar, _render_fat_breakdown
 from .library import _add_pending, _ai_nutrition_preview, _ai_query_nutrition
+
+_log = logging.getLogger(__name__)
 
 
 def _meal_card(title: str, ings: list, detail_lines: list) -> None:
@@ -47,8 +51,10 @@ def _do_compute_fullday() -> None:
     st.session_state["fd_result"] = result
     try:
         _add_pending(result.get("missing"))
-    except Exception:
-        pass   # bookkeeping only; never block the result
+    except (sqlite3.Error, ValueError, TypeError):
+        # Bookkeeping only (待补清单): a locked DB or a corrupt stored count must
+        # not block the result the user just asked for. Logged, so it is findable.
+        _log.exception("待补清单记录失败")
     st.rerun()
 
 
@@ -102,8 +108,11 @@ def _unknown_foods(parsed: dict) -> list:
         from utils.nutrition_lookup import _LOCAL_PATH
         with open(_LOCAL_PATH, encoding="utf-8") as f:
             known |= {k for k in json.load(f) if not k.startswith("_")}
-    except Exception:
-        pass
+    except (OSError, ValueError) as e:
+        # Unreadable / corrupt local_nutrition.json: this hint list merely
+        # over-reports (tier-2-only names show as unknown); the calculation
+        # itself is unaffected, so a log line is enough.
+        _log.warning("读取 local_nutrition.json 失败，「不在营养库」提示可能偏多: %s", e)
     return [n for n in names if n not in known]
 
 
@@ -123,6 +132,9 @@ def _run_daylog_parse(text: str) -> None:
             diff.append("⚠️ 不在营养库、计算时会按 0 计：" + "、".join(unknown)
                         + "（点「📊 计算」后可一键让 AI 补）")
     except Exception as e:  # quota, bad JSON, missing key — all land here
+        # Gemini/httpx failure types are not enumerable; what matters is that
+        # the user sees it (stored for the next run) and the log has the trace.
+        _log.exception("一句话记一天解析失败")
         st.session_state["fd_daylog_err"] = f"解析失败：{e}"
         return
     if not values and not diff:
@@ -357,6 +369,9 @@ def _tab_fullday() -> None:
                         else:
                             st.session_state["fd_ai_err"] = "模型没有返回任何条目，换个说法再试？"
                     except Exception as e:
+                        # Same Gemini boundary as library.py: stored for the
+                        # next run (st.rerun follows), traceback to the log.
+                        _log.exception("AI 补营养估算失败")
                         st.session_state["fd_ai_err"] = f"AI 估算失败：{e}"
                 st.rerun()
 
@@ -444,8 +459,12 @@ def _tab_fullday() -> None:
     try:
         from utils.nutrition_advisor import get_nutrition_advice, calls_remaining
         _advisor_ok = True
-    except Exception:
+    except ImportError as e:
+        # The module has no optional dependency any more (genai is imported
+        # lazily inside it), so this only fires on a broken install — say so
+        # instead of making the advisor section vanish without a word.
         _advisor_ok = False
+        st.warning(f"🤖 AI 营养顾问不可用：{e}")
 
     if _advisor_ok:
         remaining = calls_remaining()
@@ -461,9 +480,19 @@ def _tab_fullday() -> None:
                         dinner_names.append(r["name"])
                 if st.button("✨ 获取今日营养建议", type="primary", width="stretch",
                              key="ai_advice_btn"):
+                    st.session_state.pop("ai_advice_err", None)
                     with st.spinner("AI 营养师正在分析…"):
-                        advice = get_nutrition_advice(total, dinner_names, _dri())
-                    st.session_state["ai_advice"] = advice
+                        try:
+                            st.session_state["ai_advice"] = get_nutrition_advice(
+                                total, dinner_names, _dri())
+                        except Exception as e:
+                            # get_nutrition_advice no longer returns a failure
+                            # string dressed up as advice; Gemini/httpx errors
+                            # land here and are shown after the rerun below.
+                            _log.exception("AI 营养建议失败")
+                            st.session_state["ai_advice_err"] = f"AI 建议获取失败：{e}"
                     st.rerun()
+                if err := st.session_state.get("ai_advice_err"):
+                    st.error(err)
                 if "ai_advice" in st.session_state:
                     st.markdown(st.session_state["ai_advice"])

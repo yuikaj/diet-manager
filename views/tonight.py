@@ -4,6 +4,7 @@
 展示今晚菜单 + 每人营养摘要。不提供任何编辑/扣减操作——那些仍在「📅 今日规划」完成。
 """
 import json
+import logging
 from datetime import datetime
 from pathlib import Path
 
@@ -13,6 +14,7 @@ from db.init_db import get_connection
 from utils.cache import get_all_recipes_cached as get_all_recipes
 from utils.nutrition_lookup import calc_nutrition_with_breakdown
 
+_log = logging.getLogger(__name__)
 _SETTINGS_KEY = "today_menu"
 _HERO_IMG = Path(__file__).parent.parent / "assets" / "mimi" / "hero_tonight.jpg"
 
@@ -77,7 +79,11 @@ def publish_today_menu(recipe_ids: list, ph: list) -> None:
     """
     try:
         staple_ings, addon_ings = _current_extras()
-    except Exception:
+    except (ValueError, TypeError, AttributeError) as e:
+        # Only a malformed fd_* session value can fail here (int() on 份量,
+        # .strip() on a non-string). The menu itself still goes out — the family
+        # view minus 主食/加菜 beats no menu — so log it instead of blocking.
+        _log.warning("发布菜单时读取主食/加菜失败，按空发布: %s", e)
         staple_ings, addon_ings = [], []
     _save({
         "date":         datetime.now().strftime("%Y-%m-%d"),

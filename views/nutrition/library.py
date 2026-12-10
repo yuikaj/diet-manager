@@ -3,6 +3,7 @@
 (`_ai_query_nutrition` → `_ai_nutrition_preview` → commit), the 待补清单 and the
 data-gap check (decisions §36/§42c/§54)."""
 import json
+import logging
 import os
 import re
 from datetime import datetime
@@ -15,6 +16,9 @@ from db.init_db import get_connection
 from db.nutrition import (
     get_all_cached_names, get_cached, invalidate_cache, update_cached_nutrients,
 )
+
+_log = logging.getLogger(__name__)
+_MIRROR_ERR_KEY = "nutr_mirror_err"   # parked _mirror_to_local failure → show_mirror_error()
 
 
 # Editable nutrient fields: update_cached_nutrients() key → (DB column, label).
@@ -50,12 +54,10 @@ def _mirror_to_local(name: str, changed: dict, row) -> None:
             v = row[col]
         except (KeyError, IndexError, TypeError):
             return None
-        try:
-            import pandas as _pd
-            if isinstance(v, float) and _pd.isna(v):
-                return None
-        except Exception:
-            pass
+        # pandas is a hard import at module top and isna() on a float cannot
+        # raise, so the former try/except around this was dead code.
+        if isinstance(v, float) and pd.isna(v):
+            return None
         return v
 
     nutrients = {key: _get(col) for col, key in _COL_TO_KEY.items() if key != "en_name"}
@@ -66,9 +68,23 @@ def _mirror_to_local(name: str, changed: dict, row) -> None:
     try:
         upsert_local_entry(name, nutrients, en_name=en, source="manual_verified",
                            note="在「🗄️ 食材库」中人工修正")
-    except Exception:
-        # A failed mirror must not lose the cache write that already succeeded.
-        pass
+    except (OSError, ValueError) as e:
+        # The cache write already succeeded and must stand, but a silent miss
+        # here is exactly the tier drift of decisions §42c (cache says X, json
+        # still says Y, and the file wins once the cache row is cleared). Both
+        # callers st.rerun() right after, so the error is parked for
+        # show_mirror_error() on the next run.
+        _log.exception("local_nutrition.json 镜像写入失败: %s", name)
+        st.session_state[_MIRROR_ERR_KEY] = (
+            f"⚠️ 「{name}」已写入缓存，但 local_nutrition.json 镜像失败：{e}　"
+            "两层现在不一致，请修复后重新保存一次（decisions §42c）。")
+
+
+def show_mirror_error() -> None:
+    """Surface a parked _mirror_to_local failure. Call once near the top of any
+    page that renders ingredient_fix_form or the 食材库 editor."""
+    if err := st.session_state.pop(_MIRROR_ERR_KEY, None):
+        st.error(err)
 
 
 def ingredient_fix_form(names: list, key_prefix: str) -> None:
@@ -292,8 +308,8 @@ satfat/monofat/polyfat = 饱和/单不饱和/多不饱和脂肪，三者之和�
         reason = ""
         try:
             reason = str(resp.candidates[0].finish_reason)
-        except Exception:
-            pass
+        except (IndexError, AttributeError, TypeError):
+            pass   # no candidates at all — the RuntimeError below still fires
         raise RuntimeError(
             f"模型没有返回内容（finish_reason={reason or '未知'}）。"
             "食材太多时输出会被截断——请分几次录入，每次 5 种左右。"
@@ -512,6 +528,10 @@ def _ai_nutrition_expander() -> None:
                         else:
                             st.session_state["ai_nutr_error"] = "未解析到任何结果，请检查输入"
                     except Exception as e:
+                        # Gemini boundary: SDK/httpx/JSON failure types are not
+                        # enumerable; the user sees it after the rerun, the log
+                        # gets the traceback.
+                        _log.exception("AI 营养查询失败")
                         st.session_state["ai_nutr_error"] = f"查询失败：{e}"
             st.rerun()
 

@@ -1,7 +1,9 @@
 """Phase 5: 今日食谱规划 — 智能推荐 + 手动选菜 + Placeholder + 实时营养 + 库存扣减"""
 import json
+import logging
 import os
 import re
+import sqlite3
 from datetime import datetime, timedelta
 from typing import Optional
 
@@ -20,8 +22,10 @@ from utils.pdf_generator import generate_daily_menu_pdf, open_pdf
 from views.nutrition import (
     get_pdf_nutrition_dict, compute_fullday_silent, get_fruits_list,
     remember_new_fruits, recipe_ings_for_two, _DINNER_PROTEIN_SHARE,
-    _protein_target,
+    _protein_target, show_mirror_error,
 )
+
+_log = logging.getLogger(__name__)
 
 # ── Session state keys ────────────────────────────────────────
 _RIDS    = "plan_rids"     # list[str]  — selected recipe IDs (ordered)
@@ -62,16 +66,18 @@ def _cooked_today() -> list:
     DB write. Re-seeding from `last_cooked` (stamped by mark_cooked in the very
     same handler that deducts) makes the guard survive those, so re-picking a
     dish you already cooked today can't silently deduct its ingredients twice.
+
+    No fallback on a DB error: returning [] here would quietly disarm that guard,
+    and the rest of the page cannot work without the DB anyway, so let it surface.
     """
+    conn = get_connection()
     try:
-        conn = get_connection()
         rows = conn.execute(
             "SELECT id FROM recipes WHERE date(last_cooked) = date('now','localtime')"
         ).fetchall()
+    finally:
         conn.close()
-        return [r["id"] for r in rows]
-    except Exception:
-        return []
+    return [r["id"] for r in rows]
 
 
 def _init() -> None:
@@ -432,6 +438,10 @@ def _save_today_nutrition(rids: list, fd: dict = None) -> str:
             msg += f" · ⚠️ 按 0 计入的未知食材：{'、'.join(miss)}"
         return msg
     except Exception as e:
+        # Wide on purpose: compute_fullday_silent can fail anywhere from a USDA
+        # lookup to a bad placeholder line, and this fragment is the only channel
+        # back to the user (the caller reruns). Traceback → streamlit.err.log.
+        _log.exception("今日营养记录失败")
         return f" · ⚠️ 营养记录失败：{e}"
 
 
@@ -615,8 +625,13 @@ def _start_new_round(retract_published: bool) -> None:
             published = set(get_today_menu().get("recipe_ids") or [])
             if published and published <= set(cleared):
                 clear_today_menu()
-        except Exception:
-            pass
+        except sqlite3.Error as e:
+            # Only the DB can fail here (tonight._load already handles bad JSON).
+            # Silently keeping the family view up would show a menu that no longer
+            # exists; the caller reruns, so report on the next run.
+            _log.exception("撤回家人菜单失败")
+            st.session_state[_CONFIRM_MSG] = (
+                "warning", f"⚠️ 新一轮已开始，但撤回「今夜のおすすめ」菜单失败：{e}")
 
 
 def _section_confirm(recipes_by_id: dict) -> None:
@@ -674,6 +689,9 @@ def _section_confirm(recipes_by_id: dict) -> None:
                 from views.tonight import publish_today_menu
                 publish_today_menu(rids, ph)
             except Exception as e:
+                # Publishing must never block the deduction flow, so any failure is
+                # reported (next run, after the rerun) rather than raised.
+                _log.exception("发布家人菜单失败")
                 published = False
                 st.session_state[_CONFIRM_MSG] = (
                     "warning", f"⚠️ 菜单发布失败：{e}　扣减流程照常继续。")
@@ -752,20 +770,26 @@ def _section_confirm(recipes_by_id: dict) -> None:
 
         # 4. Auto-remove these recipes from 🌌 食愿之书 (done = wish fulfilled)
         wishlist_removed = 0
+        wl_msg = ""
         try:
             from views.wishlist import remove_by_recipe_ids
             wishlist_removed = remove_by_recipe_ids(pending)
-        except Exception:
-            pass
+        except Exception as e:
+            # Deliberately wide: set_quantity/mark_cooked above have already been
+            # written, and raising here would skip the _DEDUCTED update below —
+            # the next click would deduct the same dishes again. Report instead.
+            _log.exception("食愿之书自动消书失败")
+            wl_msg = f" · ⚠️ 食愿之书消书失败：{e}"
 
         st.session_state[_CONFIRM] = False
         st.session_state[_DEDUCTED] = deducted + pending
         st.session_state[_PH_DONE]  = _ph_signature(ph)
-        wl_msg = f" · 🌌 食愿之书消去 {wishlist_removed} 道" if wishlist_removed else ""
+        if wishlist_removed:
+            wl_msg = f" · 🌌 食愿之书消去 {wishlist_removed} 道"
         # Carried across the rerun below, which would otherwise discard it — this
         # is the only channel that reports a failed nutrition save.
         st.session_state[_CONFIRM_MSG] = (
-            "warning" if "⚠️" in nutrition_msg else "success",
+            "warning" if "⚠️" in (nutrition_msg + wl_msg) else "success",
             f"🐾 库存已经更新好啦{nutrition_msg}{wl_msg}",
         )
         st.balloons()
@@ -959,6 +983,7 @@ def show() -> None:
 
     st.title("📅 今日食谱规划")
     st.caption(datetime.now().strftime("%Y年%m月%d日 %A"))
+    show_mirror_error()   # a parked local_nutrition.json mirror failure from ✏️ 修正
 
     all_recipes   = get_all_recipes()
     recipes_by_id = {r["id"]: r for r in all_recipes}
