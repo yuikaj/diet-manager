@@ -11,7 +11,7 @@ from utils.cache import (
 )
 # Shared with the recommender, which gives overstocked vegetables a mild boost —
 # the two used to disagree (4 here, 5 there) about what counts as 囤货.
-from utils.inventory_state import HIGH_STOCK_PORTIONS
+from utils.inventory_state import HIGH_STOCK_PORTIONS, canonical
 
 _INV_CATEGORIES = ["leafy_veg", "protein", "seasoning", "dry_goods", "other"]
 
@@ -279,7 +279,15 @@ def _quick_find(data: dict) -> None:
         return
 
     hits = _find_hits(data, q)
+    # 「猪五花」 typed here should find the 「五花肉」 row, and say which name the
+    # inventory uses so the next search (and the next recipe) can match it.
+    canon = canonical(q)
+    if canon != q:
+        seen = {id(it) for _, it in hits}
+        hits += [(c, it) for c, it in _find_hits(data, canon) if id(it) not in seen]
     with st.container(border=True):
+        if canon != q:
+            st.caption(f"「{q}」在库存里叫「{canon}」")
         if not hits:
             _find_add_form(q)
             return

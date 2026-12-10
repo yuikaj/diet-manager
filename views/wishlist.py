@@ -172,10 +172,16 @@ def _build_avail_set() -> set:
 
 
 def _missing_ingredients(recipe_id: str, all_ings: dict, avail: set) -> list:
-    """Return list of main (non-condiment) ingredient names not in inventory."""
+    """Return list of main (non-condiment) ingredient names not in inventory.
+
+    Compared through canonical() so 「西兰花」 is covered by a 「西蓝花」 row; the
+    names returned (and shown, and sent to the shopping list) stay as the recipe
+    spells them.
+    """
+    from utils.inventory_state import canonical
     ings = all_ings.get(recipe_id, [])
     mains = [i["name"] for i in ings if not i.get("is_condiment")]
-    return [n for n in mains if n not in avail]
+    return [n for n in mains if canonical(n) not in avail]
 
 
 # ─── UI ───────────────────────────────────────────────────────

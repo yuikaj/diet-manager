@@ -257,21 +257,34 @@ def _main_ingredient_names(recipe_ids) -> set:
 
 
 def _compute_deductions(recipe_ids: list, already_covered: set = frozenset()) -> tuple:
+    from utils.inventory_state import canonical
+
     inv = get_all_inventory()
     item_map: dict = {}
     for cat in ("leafy_veg", "protein", "seasoning", "dry_goods", "other"):
         for item in inv.get(cat, []):
             item_map[item["name"]] = item
+    # Alias fallback: a recipe's 「猪五花」 deducts from the 「五花肉」 row. Exact
+    # spellings were registered first, so a row spelled as the 规范名 itself wins
+    # over another row that merely folds onto it (葱 over 香葱).
+    for cat in ("leafy_veg", "protein", "seasoning", "dry_goods", "other"):
+        for item in inv.get(cat, []):
+            item_map.setdefault(canonical(item["name"]), item)
 
     usage_names = _main_ingredient_names(recipe_ids)
+    covered_canon = {canonical(n) for n in already_covered}
 
     deductions    = []
     used_booleans = []
     unmatched     = []
+    seen_items: set = set()
 
     for name in usage_names:
-        if name in item_map:
-            item = item_map[name]
+        item = item_map.get(name) or item_map.get(canonical(name))
+        if item is not None:
+            if item["id"] in seen_items:
+                continue  # 「五花肉」 and 「猪五花」 in one dinner are one deduction
+            seen_items.add(item["id"])
             if item.get("item_type") == "quantity":
                 cur_qty = float(item.get("quantity") or 0)
                 deductions.append({
@@ -282,7 +295,7 @@ def _compute_deductions(recipe_ids: list, already_covered: set = frozenset()) ->
                     # to 0 so the total doesn't depend on whether the user confirmed
                     # both dishes at once or one at a time — deductions are keyed by
                     # ingredient (a set), while confirmation is keyed by dish.
-                    "covered":     name in already_covered,
+                    "covered":     canonical(name) in covered_canon,
                 })
             else:
                 used_booleans.append(name)
@@ -771,10 +784,13 @@ def _fetch_all_main_ings() -> dict[str, list[str]]:
 
 
 def _can_make(recipe_id: str, main_ings: dict, available: set) -> bool:
+    # `available` carries both spellings (utils.inventory_state.available_names);
+    # the recipe side is folded here so 「猪五花」 finds the 「五花肉」 row.
+    from utils.inventory_state import canonical
     ings = main_ings.get(recipe_id, [])
     if not ings:
         return True
-    return all(name in available for name in ings)
+    return all(canonical(name) in available for name in ings)
 
 
 def _section_picker(all_recipes: list, recipes_by_id: dict) -> None:

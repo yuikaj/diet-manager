@@ -15,7 +15,7 @@ from utils.cache import (
     get_all_recipes_cached as get_all_recipes,
     get_all_ingredients_grouped_cached as get_all_ingredients_grouped,
 )
-from utils.inventory_state import HIGH_STOCK_PORTIONS, is_available
+from utils.inventory_state import HIGH_STOCK_PORTIONS, available_names, canonical
 
 _DIFF_RANK     = {"简单": 0, "中等": 1, "繁琐": 2}
 _REQUIRED_CATS = ["纯蛋白", "半蛋白半素", "纯素"]
@@ -50,46 +50,34 @@ def _weighted_sample(pool: list, k: int, rng: random.Random) -> list:
     return result
 
 def _build_availability(inv: dict) -> tuple:
+    """(all_avail, perishables, high_stock) for one recommendation run.
+
+    all_avail is utils.inventory_state.available_names(inv) — both spellings of
+    every in-stock row — so recipe ingredients are tested as canonical(name).
+    perishables / high_stock are vegetables only (canonical names).
     """
-    Revised to support:
-    - quantity is None (Permanent/常备)
-    - quantity in 1-5 scale
-    - protein exclusion from high_stock logic
-    """
-    qty_avail:   set = set()
-    bool_avail:  set = set()
+    # Shared with 今日规划 and 食愿之书 — one availability rule, one alias fold.
+    # The old test here was `q is None or q > 0`, which made every 常备免记量 row
+    # (boolean type, NULL quantity) look permanently in stock — marking one
+    # ⬜ 缺货 hid its dishes from the picker while this kept recommending them.
+    all_avail = available_names(inv)
+
+    # High stock / perishable preference applies to vegetables only: a full
+    # freezer of protein shouldn't push the menu around. Both sets hold
+    # canonical names; compare them against canonical(recipe ingredient).
     perishables: set = set()
     high_stock:  set = set()
+    for item in inv.get("leafy_veg", []):
+        if item["name"] not in all_avail:
+            continue
+        name = canonical(item["name"])
+        q = item.get("quantity")
+        if item.get("is_perishable"):
+            perishables.add(name)
+        if isinstance(q, (int, float)) and q >= HIGH_STOCK_PORTIONS:
+            high_stock.add(name)
 
-    # 1. Vegetables and proteins — both storage models live in these two tabs
-    for cat in ("leafy_veg", "protein"):
-        for item in inv.get(cat, []):
-            name = item["name"]
-            q = item.get("quantity")
-
-            # Shared with 今日规划 and 食愿之书. The old test here was
-            # `q is None or q > 0`, which made every 常备免记量 row (boolean type,
-            # NULL quantity) look permanently in stock — marking one ⬜ 缺货 hid
-            # its dishes from the picker while this kept recommending them.
-            if not is_available(item):
-                continue
-            qty_avail.add(name)
-
-            # High stock / perishable preference applies to vegetables only:
-            # a full freezer of protein shouldn't push the menu around.
-            if cat == "leafy_veg":
-                if item.get("is_perishable"):
-                    perishables.add(name)
-                if isinstance(q, (int, float)) and q >= HIGH_STOCK_PORTIONS:
-                    high_stock.add(name)
-
-    # 2. Boolean-only categories
-    for cat in ("dry_goods", "seasoning", "other"):
-        for item in inv.get(cat, []):
-            if item.get("in_stock"):
-                bool_avail.add(item["name"])
-
-    return qty_avail, bool_avail, perishables, high_stock
+    return all_avail, perishables, high_stock
 
 def wok_minutes(r: dict) -> int:
     """Minutes this dish actually ties up the wok.
@@ -125,7 +113,8 @@ def _score(recipe: dict, main_ings: list, perishables: set, high_stock: set,
     s = 1.0
     perishable_boost = 0.0
     high_stock_boost = 0.0
-    for name in main_ings:
+    for raw in main_ings:
+        name = canonical(raw)
         if name in perishables:
             # Reduced from +3.0 to +1.5 per perishable ing (was causing 100%
             # appearance of perishable-bearing dishes — 4× weight crushed alts)
@@ -317,8 +306,7 @@ def recommend(
         should NOT be in this set — caller filters by date awareness.
     """
     inv = get_all_inventory()
-    qty_avail, bool_avail, perishables, high_stock = _build_availability(inv)
-    all_avail = qty_avail | bool_avail
+    all_avail, perishables, high_stock = _build_availability(inv)
 
     now = datetime.now()
     cutoff_48h = now - timedelta(hours=48)
@@ -334,8 +322,8 @@ def recommend(
         lc = _parse_dt(r.get("last_cooked"))
         if lc and lc > cutoff_24h:
             for ing in all_ings.get(r["id"], []):
-                if ing["name"] in perishables:
-                    recently_consumed.add(ing["name"])
+                if canonical(ing["name"]) in perishables:
+                    recently_consumed.add(canonical(ing["name"]))
 
     must_cover = perishables - recently_consumed
 
@@ -353,7 +341,7 @@ def recommend(
 
         ings      = all_ings.get(r["id"], [])
         main_ings = [i["name"] for i in ings if not i.get("is_condiment")]
-        if not all(name in all_avail for name in main_ings): continue
+        if not all(canonical(name) in all_avail for name in main_ings): continue
 
         w = _score(r, main_ings, perishables, high_stock, wishlist_boost_ids)
         pool.append((w, (dict(r), main_ings)))
@@ -413,7 +401,7 @@ def recommend(
             covered: set = set()
             for r in recipes:
                 for ing in all_ings.get(r["id"], []):
-                    if ing["name"] in must_cover: covered.add(ing["name"])
+                    if canonical(ing["name"]) in must_cover: covered.add(canonical(ing["name"]))
             uncovered = must_cover - covered
 
             warnings = []
