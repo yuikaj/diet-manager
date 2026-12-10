@@ -40,12 +40,13 @@ PRD：`diet_system_PRD.md`（实现前读对应 Phase）。**历史决策与踩�
 - 每页有真实路径 `/<slug>`（`st.navigation`，slug 见 `app.py` `PAGE_SPECS`）；各页自己读 `?log=`/`?wish=`，处理完必须 `st.query_params.pop()`，否则刷新再触发；`/?page=<slug>&…` 旧格式由 app.py 重定向（`st.switch_page` 会清空 query string，其余参数经 `_deeplink_params` 搬运） — §50/§59
 - 「一句话记一天」和「小红书收藏」的解析结果**只预填表单，绝不直接写库** — LLM 猜的值落库是「界面正常、数据已错」的最坏形态 — §52/§53
 - 预填 `fd_*` 必须经 `fd_pending_prefill` → rerun → 在 `restore_fd_state()` 之后、控件创建之前写值并同步 `_keep_fd_*` 镜像 — §53
+- 新增 `fd_*` 桶要同步五处：`_FD_KEYS`、`_DAYLOG_FORM_DEFAULTS`、`plan_prefill`、`save_daily_log`、`history.py` 回放+编辑框 — 少一处就是「存了总量、丢了清单」 — §58
 - 往购物清单追加只走 `views.shopping.add_items_to_store()`（casefold 去重 + bump 版本） — §52
 - AI 营养预览表只经 `_ai_nutrition_preview(origin, …)` 画，origin 判断不能去掉（`st.tabs` 全部 tab 每轮都渲染，否则同 key 画两次） — §54
 
 ### 测试
 - `.venv/bin/python -m unittest discover -s tests`，改营养/库存/推荐/扣减逻辑后必跑 — §44。做 mutation 验证先确认基线绿、且跑的是自己的测试
-- UI 流程用 `streamlit.testing.v1.AppTest` 跑在项目副本上（`Connection.backup()` 取 DB 快照，打桩 `open_pdf`/`generate_daily_menu_pdf`） — §47/§48
+- UI 流程用 `streamlit.testing.v1.AppTest` 跑在项目副本上（`Connection.backup()` 取 DB 快照，打桩 `open_pdf`/`generate_daily_menu_pdf`） — §47/§48。切页用 `at._page_hash = calc_md5(slug)`；`?page=` 重定向后 AppTest 不更新 `_page_hash`，下一次 `run()` 会回首页 — §59
 
 ---
 
@@ -80,7 +81,7 @@ PRD：`diet_system_PRD.md`（实现前读对应 Phase）。**历史决策与踩�
 | `utils/recommender.py` | 加权随机推荐器，2-pass + slot 填充（1凉拌+2热菜+1汤）；占锅判定 `wok_minutes()`（decisions §6/§35） |
 | `utils/inventory_state.py` | 库存可用性单一判据（`is_available`/`available_names`/`HIGH_STOCK_PORTIONS`）+ 食材同义词 `canonical()`/`same_ingredient()`，表在 `data/ingredient_aliases.json`，四处共用（decisions §35b/§55） |
 | `scripts/report_ingredient_aliases.py` | 只读：菜谱主料 vs 库存名的匹配报告，列候选别名对，加别名前先跑它（decisions §55） |
-| `utils/day_parser.py` | 一句话记一天：`parse_day_text()` 唯一 Gemini 调用，`plan_prefill()` 纯函数映射到 `fd_*`（decisions §53） |
+| `utils/day_parser.py` | 一句话记一天：`parse_day_text()` 唯一 Gemini 调用，`plan_prefill()` 纯函数映射到 `fd_*`，含 snack 段（decisions §53/§58） |
 | `utils/semantic_search.py` | ChromaDB 语义搜索，`paraphrase-multilingual-MiniLM-L12-v2`，持久化于 `./data/chroma` |
 | `utils/nutrition_advisor.py` | Gemini 营养顾问，3次/天限制存于 `user_settings` |
 | `utils/pdf_generator.py` | reportlab PDF 生成，PingFang 中文字体，餐厅菜单风格正面（decisions §7） |
@@ -94,7 +95,7 @@ PRD：`diet_system_PRD.md`（实现前读对应 Phase）。**历史决策与踩�
 | `views/nutrition/engine.py` | 纯口径与计算：`recipe_ings_for_two()`、`_parse_placeholder`/`_unparsed_lines`/`_warn_unparsed`、`_dri()`/`_protein_target()`、默认早午餐 `_BFST_INGS`/`_LUNCH_INGS`、`compute_fullday()`/`compute_fullday_silent()`/`get_pdf_nutrition_dict()`（decisions §33b/§40b/§44） |
 | `views/nutrition/calc.py` | 「🍽️ 菜谱营养计算」「🔍 食材查询」两个 tab + 共用进度条 `_bar()`/`_render_fat_breakdown()`（上限型判色，decisions §39） |
 | `views/nutrition/library.py` | 「🗄️ 食材库」tab：缓存表编辑、`ingredient_fix_form`/`_mirror_to_local`（两层同写）、AI 录入 `_ai_query_nutrition`→`_ai_nutrition_preview(origin,…)`、待补清单 `_load_pending/_save_pending/_add_pending`、体检 `_nutrition_gaps`（decisions §36/§42c/§54） |
-| `views/nutrition/fullday.py` | 「🌅 全日营养」tab：「🗣️ 一句话记一天」预填（`_daylog_*`/`_apply_pending_prefill`/`_handle_daylog_query_param`）、早午餐 skip/自定义、主食、外食、`_do_compute_fullday`、结果区「⚡ 用 AI 补这 N 样」（decisions §10/§53/§54） |
+| `views/nutrition/fullday.py` | 「🌅 全日营养」tab：「🗣️ 一句话记一天」预填（`_daylog_*`/`_apply_pending_prefill`/`_handle_daylog_query_param`）、早午餐 skip/自定义、主食、外食、零食第五桶 `fd_snack_txt`、`_do_compute_fullday`、结果区「⚡ 用 AI 补这 N 样」（decisions §10/§53/§54/§58） |
 | `views/nutrition/history.py` | 「📈 历史记录」tab：7 日 DRI 热力图、单日详情 `_day_detail`（营养素归因）、`_day_editor` 补记/修改（decisions §37/§40） |
 | `views/nutrition/weekly.py` | 「📆 本周小结」：纯函数 `summarize_week()` + `render_week_summary()`，记录天数、均值 vs 目标、连续偏低预警、做饭 vs 外食、扔掉/用掉（decisions §57） |
 | `views/wishlist.py` | 食愿之书 UI，暂存区+浏览列表选菜，自定义心愿带 `link`，`?wish=` 小红书分享预填，缺料一键进购物清单（decisions §16b/§23/§52） |
@@ -120,6 +121,9 @@ PRD：`diet_system_PRD.md`（实现前读对应 Phase）。**历史决策与踩�
 | `tests/test_plan_deduction.py` | 今日规划扣减与营养记录逻辑测试，28 个（decisions §51） |
 | `tests/test_inventory_log.py` | 库存流水：reason 词表、delta 按 DB 旧值、migration 18 幂等（decisions §57） |
 | `tests/test_weekly_summary.py` | 本周小结纯函数：0/1/7 天、连续偏低边界、周一起算（decisions §57） |
+| `tests/test_day_parser.py` | 一句话记一天 normalize/plan_prefill 纯函数，含 snack（decisions §58） |
+| `tests/test_routing.py` | 路由纯函数 `PAGE_SPECS`/`split_deeplink`，用 ast 抽取不起 Streamlit（decisions §59） |
+| `tests/apptest_routing.py` | AppTest 路由套件，无 `test_` 前缀、读 DB，只在快照副本上手动跑（decisions §59） |
 
 ---
 

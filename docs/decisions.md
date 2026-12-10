@@ -709,3 +709,26 @@ expander 是 `<details>`，一搜五个 tab 的匹配块全展开；命中还可
 - 「最常做」只在有菜重复（≥2 次）时列名字，否则 top 3 是任意挑选，改说「做了 N 道不同的菜，没有重样」。
 - 测试：`tests/test_inventory_log.py`（15，临时文件 DB 跑真实 schema + migration，验证幂等）、`tests/test_weekly_summary.py`（25）；全量 126。
 - 踩坑：在 Python 里 `importlib.reload(config)` 后再 reload `db.init_db` 跑 migration，`get_connection()` 可能仍指向旧 `DB_PATH`，看起来像「表没建」；验证 migration 要像生产一样 `cd 副本 && .venv/bin/python db/init_db.py`。
+
+### 58. 全日营养第五桶「🍪 零食 / 加餐」`snack_ings`（2026-12-09）
+
+「晚餐正常 + 又吃了一袋薯片」以前只能塞进外食框，会被读成晚餐、搞乱晚餐归因。
+- 零食完全照 `solo_ings` 做：每人份不 ÷2、自由文本、结果表独立一行、blob 独立 key `snack_ings`。不进 PDF 的 `dinner_kcal`（PDF 是晚餐菜单），只经 total 进 `total_*`。
+- `compute_fullday(..., snack_ings=None)` 向后兼容，回归测试断言不传时整个结果字典逐字段相等。`compute_fullday_silent()` 读 `fd_snack_txt`。
+- `save_daily_log(..., snack_ings=None)` 写进 `dinner_placeholder` blob，**无 migration**；老记录没这个 key，读取一律 `.get`。
+- 解析器 prompt 第 7 条：零食、加餐、下午茶、夜宵、「又吃了」「顺手吃了」→ snack；用户给克数就 `estimated=false`；snack 段缺失或 null 一律 `mentioned=false`；晚餐 `plan` 时晚餐两栏不动。`plan_prefill` 预填 `fd_snack_txt` 并出一行 diff。
+- **新增任何 `fd_*` key 要同步五处**：`_FD_KEYS`、`_DAYLOG_FORM_DEFAULTS`、`plan_prefill` 映射、`save_daily_log` 参数、`history.py` 的 `_log_meal_sources` 回放 + `_day_editor` 编辑框。少一处就是 §42g 那种「存了总量、丢了清单」的 bug——这次 S8 落地时 `history.py`/`plan.py` 正被 S7 改，由主 session 事后补上（`_log_meal_sources` 加「🍪 零食 / 加餐」divisor 1.0；`_day_editor` 加第 ③ 框并传 compute/save；`plan.py` 备餐控制台加同 key 框，`_save_today_nutrition` 传 `snack_ings`）。
+- 测试：`tests/test_day_parser.py`（17，纯函数 normalize/plan_prefill）、`test_nutrition_math.py` +6 引擎用例。
+
+### 59. `st.navigation` 原生多页路由，每页真实 URL（2026-12-09）
+
+单页 + 侧栏 radio 时整个站只有一个 URL，手机上后退/右滑直接退出站点。
+- `st.navigation([st.Page(callable, url_path=slug, ...)], position="hidden")`，slug 即路径（`/inventory`、`/nutrition`…）；`tonight` 是默认页，Streamlit 规定 default 页 url_path 恒为空，固定在 `/`。浏览器后退/前进与 iPhone 右滑在站内生效。
+- 侧栏用 `position="hidden"` + 品牌区下自绘 `st.page_link`：原生导航永远画在侧栏最顶，会把「喵喵亭」品牌区挤到导航下面（两种都起服务截图比过）。
+- **`st.switch_page` 会清空 query string**（源码 `execution_control.py` `qp.clear()`，AppTest 实测一致）。旧深链 `/?page=<slug>&log=…` 由 app.py 在 `st.navigation()` 之后处理：pop `page`，其余参数存 `session_state["_deeplink_params"]`，`switch_page`；下一轮在 `pg.run()` 前写回 `st.query_params`，各页自己的 `?log=`/`?wish=` 读取逻辑不动。新快捷指令直接用 `/<slug>?log=`、`/wishlist?wish=`。
+- 跨页跳转约定：视图写 `st.session_state["_nav_pending"] = <slug>` + `st.rerun()`，不 import app.py；app.py 在 navigation 之后 `st.switch_page(PAGES[slug])`。`_nav_radio` 已删。设置页原样搬进 `_page_settings()`。
+- 切页仍会 GC 当页 widget key，`fd_*` 的 `restore_fd_state/remember_fd_state` 镜像在 `st.navigation` 下照旧必要（AppTest 实证）。Cloudflare Access 不用改，所有路径同一 host，`_check_cf_access` 在 navigation 之前每页都先过。
+- **AppTest 与 callable 页**：`at.switch_page()` 只认脚本文件；切页用 `at._page_hash = calc_md5(url_path)` 再 `run()`（正是 `StreamlitPage._script_hash` 的算法）。`?page=` 重定向在 AppTest 里能完成一次跳转，但 AppTest 不会更新自己的 `_page_hash`，**下一次 `.run()` 会回到默认页**——冒烟脚本里设 `?page=` 的同时必须也设 `_page_hash`，否则「点按钮后 run」其实点在首页上，表现为落库断言静默失败。
+- 侧栏元素数随 `assets/mimi`（gitignored）有无而变，测试只数 8 个 page_link 不数整栏。
+- 测试：`tests/test_routing.py`（11，用 `ast` 从 app.py 抽 `PAGE_SPECS`/`split_deeplink` 纯函数，不起 Streamlit）；`tests/apptest_routing.py`（4，故意不带 `test_` 前缀，要读 `data/diet.db`，只在带快照库的副本上 `-m unittest tests.apptest_routing`）。全量 unittest 160。
+- 合并重启后待人工验：iPhone Safari 右滑；旧快捷指令 `/?page=nutrition&log=…`；新格式 `/nutrition?log=…`、`/wishlist?wish=…`。

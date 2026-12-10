@@ -53,8 +53,11 @@ class RenderEveryPage(unittest.TestCase):
                 at = _go(_at(), slug)
                 self.assertEqual([e.value for e in at.exception], [])
                 self.assertTrue(_titles(at), slug)
-                # our own page links, drawn under the brand block
-                self.assertEqual(len(at.sidebar), 10)   # brand + divider + 8 links
+                # our own 8 page links, drawn under the brand block. Count only
+                # them: the brand block itself has more elements when the
+                # gitignored assets/mimi photos are present than when they are not.
+                links = [e for e in at.sidebar if type(e).__name__ == "UnknownElement"]
+                self.assertEqual(len(links), 8)
 
 
 class OldDeepLinkRedirect(unittest.TestCase):
