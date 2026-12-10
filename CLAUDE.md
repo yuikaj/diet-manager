@@ -71,9 +71,9 @@ PRD：`diet_system_PRD.md`（实现前读对应 Phase）。**历史决策与踩�
 | 路径 | 说明 |
 |------|------|
 | `app.py` | 单页 Streamlit 入口，侧边栏导航，支持 `_nav_pending` 跨页跳转；设置页内联在此 |
-| `db/init_db.py` | SQLite schema 初始化（幂等），含 migration（编号到 **17**，7 空缺，编号与物理顺序不一致，decisions §42a） |
+| `db/init_db.py` | SQLite schema 初始化（幂等），含 migration（编号到 **18**，7 空缺，编号与物理顺序不一致，decisions §42a/§57） |
 | `db/recipes.py` | 菜谱/食材 CRUD，含 `condiment_ratio`、`serving_ratio`、`en_name`/`en_desc`/`zh_desc` |
-| `db/inventory.py` | 库存 CRUD，含 `portion_weight_g`、`is_frozen`、`is_perishable` |
+| `db/inventory.py` | 库存 CRUD，含 `portion_weight_g`、`is_frozen`、`is_perishable`；`set_quantity(…, reason=cook/waste/restock/manual)` 是份数唯一写入口，写 `inventory_log` 流水（decisions §57） |
 | `db/daily_log.py` | 每日记录 CRUD，含 `dinner_staple`、`ingredients_snapshot`、`total_nutrients_json` |
 | `utils/cache.py` | `st.cache_data`/`st.cache_resource` 缓存层，包 `get_all_recipes`/`get_all_inventory`/`get_all_ingredients_grouped` 及写操作自动失效（decisions §17/§25） |
 | `utils/nutrition_lookup.py` | 3 层 + 兜底营养查询核心，`calc_nutrition_with_breakdown` 返回含 USDA 链接的明细（decisions §3/§33c） |
@@ -86,7 +86,7 @@ PRD：`diet_system_PRD.md`（实现前读对应 Phase）。**历史决策与踩�
 | `utils/pdf_generator.py` | reportlab PDF 生成，PingFang 中文字体，餐厅菜单风格正面（decisions §7） |
 | `views/tonight.py` | 「🍽️ 今夜のおすすめ」只读家人视图（默认首页），读 `views/plan.py` 发布的 `today_menu`（decisions §20） |
 | `views/plan.py` | 今日规划 UI：「仅显示可做的菜」过滤（默认开启）、确认扣减后菜单保留、发布与扣减同一按钮、`_save_today_nutrition`（decisions §22/§47） |
-| `views/inventory.py` | 库存 UI，5 分类 tab，购物模式，份数/常备布尔混合模式，顶部 `_quick_find` 搜索并就地添加（decisions §8/§45） |
+| `views/inventory.py` | 库存 UI，5 分类 tab，购物模式，份数/常备布尔混合模式，顶部 `_quick_find` 搜索并就地添加，行内「🗑️ 扔掉」popover 记 `waste` 流水（decisions §8/§45/§57） |
 | `views/recipes.py` | 菜谱库 UI，含 AI 入库（`_view_ai_onboard`，可先编辑再入库）、语义搜索、CRUD 表单（decisions §11/§48） |
 | `views/nutrition/` | 「📊 营养分析」包（原 2600 行单文件拆成 7 个子模块）；外部 `from views.nutrition import X` 一律走 `__init__.py` 重导出；**测试要 patch 名字实际所在的子模块**（如 `views.nutrition.engine.get_ingredients`），patch 包属性无效 |
 | `views/nutrition/settings.py` | 读写 `user_settings`：`get_kcal_target`/`get_macro_split`/`save_macro_split`/`_MACRO_KCAL_PER_G`/`get_supplements`/`save_supplements`/水果列表 `get_fruits_list`/`remember_new_fruits`，以及 `_DRI` 参考表与钠/饱和脂肪常量；不 import streamlit |
@@ -96,6 +96,7 @@ PRD：`diet_system_PRD.md`（实现前读对应 Phase）。**历史决策与踩�
 | `views/nutrition/library.py` | 「🗄️ 食材库」tab：缓存表编辑、`ingredient_fix_form`/`_mirror_to_local`（两层同写）、AI 录入 `_ai_query_nutrition`→`_ai_nutrition_preview(origin,…)`、待补清单 `_load_pending/_save_pending/_add_pending`、体检 `_nutrition_gaps`（decisions §36/§42c/§54） |
 | `views/nutrition/fullday.py` | 「🌅 全日营养」tab：「🗣️ 一句话记一天」预填（`_daylog_*`/`_apply_pending_prefill`/`_handle_daylog_query_param`）、早午餐 skip/自定义、主食、外食、`_do_compute_fullday`、结果区「⚡ 用 AI 补这 N 样」（decisions §10/§53/§54） |
 | `views/nutrition/history.py` | 「📈 历史记录」tab：7 日 DRI 热力图、单日详情 `_day_detail`（营养素归因）、`_day_editor` 补记/修改（decisions §37/§40） |
+| `views/nutrition/weekly.py` | 「📆 本周小结」：纯函数 `summarize_week()` + `render_week_summary()`，记录天数、均值 vs 目标、连续偏低预警、做饭 vs 外食、扔掉/用掉（decisions §57） |
 | `views/wishlist.py` | 食愿之书 UI，暂存区+浏览列表选菜，自定义心愿带 `link`，`?wish=` 小红书分享预填，缺料一键进购物清单（decisions §16b/§23/§52） |
 | `views/shopping.py` | 购物清单：多店并排、AI 解析、采购入库（decisions §16a） |
 | `assets/mimi/` | 吉祥物照片素材，`.gitignore` 排除（decisions §21） |
@@ -117,13 +118,14 @@ PRD：`diet_system_PRD.md`（实现前读对应 Phase）。**历史决策与踩�
 | `tests/test_nutrition_math.py` | 算术口径回归测试（decisions §44） |
 | `tests/test_inventory_grouping.py` | 库存分组/可用性判据/同义词折叠测试（decisions §55） |
 | `tests/test_plan_deduction.py` | 今日规划扣减与营养记录逻辑测试，28 个（decisions §51） |
+| `tests/test_inventory_log.py` | 库存流水：reason 词表、delta 按 DB 旧值、migration 18 幂等（decisions §57） |
+| `tests/test_weekly_summary.py` | 本周小结纯函数：0/1/7 天、连续偏低边界、周一起算（decisions §57） |
 
 ---
 
 ## 待优化方向（未实现，按优先级）
 
 1. **购物清单生成**：计划菜谱主料需求 vs 当前库存的缺口清单，按叶菜/蛋白/干货分组；数据已齐，缺 UI 和汇总逻辑。
-2. **营养持续低值预警**：历史 tab 加汇总行，标出「连续 N 天低于 80% DRI」的营养素。
 3. **双语界面切换（备用）**：`st.session_state["lang"]` + `STRINGS` 字典，工作量在提取全部 UI 字符串。
 4. **品类冷却**：近期连续吃「虾类」则自动降低相关菜推荐权重，强制轮换。
 5. **Cloudflare Access 令牌校验**：代码已就绪（`app.py:_check_cf_access`），`.env` 填 `CF_ACCESS_TEAM_DOMAIN` + `CF_ACCESS_AUD` 即启用；副作用是本机直连和 AppTest 会被拒 — decisions §42l。

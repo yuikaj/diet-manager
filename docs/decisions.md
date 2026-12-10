@@ -697,3 +697,15 @@ expander 是 `<details>`，一搜五个 tab 的匹配块全展开；命中还可
 - 依赖方向：settings / state / library ← engine ← calc ← fullday / history，不要反向 import。`_mirror_to_local` 与 `_COL_TO_KEY` 同住 `library.py`（它读的是食材库表的列映射）。
 - `git mv` 钉不住历史：改名识别按内容相似度，`-M` 把 `library.py` 认作改名目标；追历史用 `git log --follow -M20%` 或直接看拆分前的 commit `bcebcf9^`。
 - 验证手法可复用：ast 源段逐字比对 + symtable 未定义名检查，比肉眼对 diff 可靠。
+
+### 57. 库存流水 `inventory_log` + 历史 tab「📆 本周小结」（2026-12-09）
+
+库存只存当前份数，3 → 0 看不出是做菜用掉还是扔掉；每周小结要分这两件事，所以先加流水。
+- **Migration 18** 只建表 `inventory_log(id, item_id, item_name, delta, qty_after, reason, note, created_at)` + 索引，不 UPDATE 业务数据（§42a）。编号到 18。
+- 唯一写入口 `db.inventory.set_quantity(item_id, qty, *, reason="manual", note=None)`：同一连接里先读 DB 旧值再写，delta 按 DB 值算、不信调用方手里的 current（§25 同理），差值 0 不记。`reason` 闭合词表 `cook / waste / restock / manual`，词表外抛 ValueError 且不写任何东西；自由文本会把「做菜」「cook」「cooked」拆成三桶没法汇总。`utils/cache.py` 的包装透传。`toggle_in_stock` 不记（布尔常备品没份数）。调用方：今日规划确认扣减 `cook`；采购入库、新建条目初始份数、AI 批量录入 `restock`；库存页 ±1 和改数 `manual`。
+- 「🗑️ 扔掉」是份数型条目行内的 popover（`_waste_popover`），与 number_input 同放一个 horizontal container；扔几份默认全部、可选原因；number_input 的 key 带 DB 当前值。**删除条目 ≠ 扔掉**：删除只删行，不说明食物去哪了。
+- 本周小结 `views/nutrition/weekly.py`：纯函数 `summarize_week(logs, inv_log, today, kcal_target, dri, nutrients)` + `render_week_summary()`，`_tab_history()` 开头调用。每行「有数据才显示」，NULL 不当 0；周一起算按本地日期；0 天时只显示一句话。平均 vs 目标用现有 `_bar()` 口径（钠走上限判色，§39）。
+- 连续偏低预警按「最近 7 条记录」从最新往回数（<80% 连续 ≥3 条；上限型 ≥100% 连续 ≥3 条），正常日或缺值即中断；日期不连续时措辞改为「最近 N 次记录都」，不说「连续 N 天」。营养素列表来自 `_HISTORY_DRI`，与热力图同 14 项同标签。这关闭了原「待优化方向」第 2 条。
+- 「最常做」只在有菜重复（≥2 次）时列名字，否则 top 3 是任意挑选，改说「做了 N 道不同的菜，没有重样」。
+- 测试：`tests/test_inventory_log.py`（15，临时文件 DB 跑真实 schema + migration，验证幂等）、`tests/test_weekly_summary.py`（25）；全量 126。
+- 踩坑：在 Python 里 `importlib.reload(config)` 后再 reload `db.init_db` 跑 migration，`get_connection()` 可能仍指向旧 `DB_PATH`，看起来像「表没建」；验证 migration 要像生产一样 `cd 副本 && .venv/bin/python db/init_db.py`。
