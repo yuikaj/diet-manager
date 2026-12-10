@@ -69,7 +69,7 @@ _DAYLOG_FORM_DEFAULTS = {
     "fd_bfst_skip": False, "fd_bfst_custom_txt": "",
     "fd_lunch_skip": False, "fd_lunch_custom_txt": "",
     "fd_fruits": ["苹果", "香蕉", "蓝莓"], "fd_fruit_g": 65,
-    "fd_dinner_addons_txt": "", "fd_dinner_solo_txt": "",
+    "fd_dinner_addons_txt": "", "fd_dinner_solo_txt": "", "fd_snack_txt": "",
     "fd_staple_choice": "🍚 白米饭",
 }
 
@@ -90,7 +90,7 @@ def _unknown_foods(parsed: dict) -> list:
     local_nutrition.json). USDA is not consulted: that is a network call and
     these are mostly Chinese dish names it would not have anyway."""
     names = []
-    for meal in ("breakfast", "lunch", "dinner"):
+    for meal in ("breakfast", "lunch", "dinner", "snack"):
         for it in (parsed.get(meal) or {}).get("items") or []:
             n = (it.get("name") or "").strip()
             if n and n not in names:
@@ -273,6 +273,22 @@ def _tab_fullday() -> None:
         _warn_unparsed(("临时加菜", "fd_dinner_addons_txt"),
                        ("外食", "fd_dinner_solo_txt"))
 
+    # ── Snacks ────────────────────────────────────────────────
+    # The fifth bucket. 「晚饭正常吃了、又加了一袋薯片」 had nowhere to go: put in
+    # 外食 it read as part of dinner and skewed the dinner attribution. Same
+    # rule as 外食 (per person, not ÷2), just its own row and its own blob key.
+    with st.expander("🍪 零食 / 加餐（每人份，不 ÷2）", expanded=False):
+        st.caption("下午茶、夜宵、饭后又顺手吃的……凡是四餐之外的额外进食都记这里，"
+                   "填**你自己吃的量**（看包装营养表直接抄克数最准）。")
+        st.text_area(
+            "零食 / 加餐",
+            height=80,
+            key="fd_snack_txt",
+            label_visibility="collapsed",
+            placeholder="薯片 50 g\n奶茶 500 g",
+        )
+        _warn_unparsed(("零食", "fd_snack_txt"))
+
     # ── Dinner staple ─────────────────────────────────────────
     st.subheader("🍚 晚餐主食（每人）")
     st.radio("主食", ["🍚 白米饭", "🚫 不吃主食", "✏️ 自定义"],
@@ -304,6 +320,7 @@ def _tab_fullday() -> None:
     lunch_n  = res["lunch"]
     dinner_n = res["dinner"]
     solo_n   = res.get("solo") or {k: 0.0 for k in _NUTR_KEYS}
+    snack_n  = res.get("snack") or {k: 0.0 for k in _NUTR_KEYS}
     staple_n = res["staple"]
 
     # ── Total summary ─────────────────────────────────────────
@@ -358,6 +375,7 @@ def _tab_fullday() -> None:
             staple_ings=res.get("staple_ings") or [],
             addon_ings=res.get("addon_ings") or [],
             solo_ings=res.get("solo_ings") or [],
+            snack_ings=res.get("snack_ings") or [],
             ingredients_snapshot=res.get("snapshot") or [],
         )
         st.success(f"✅ {today} 记录已保存")
@@ -367,7 +385,7 @@ def _tab_fullday() -> None:
         tbl_keys  = ["kcal", "protein", "fat", "carbs", "sodium", "fiber"]
         tbl_heads = ["热量(kcal)", "蛋白质(g)", "脂肪(g)", "碳水(g)", "钠(mg)", "纤维(g)"]
         rows = []
-        for label, d in [
+        meal_rows = [
             ("🌅 早餐",    bfst_n),
             ("🍎 水果",    fruit_n),
             ("🕛 午餐",    lunch_n),
@@ -376,8 +394,13 @@ def _tab_fullday() -> None:
             # rows didn't add up to 合计 and the gap had nowhere to come from.
             ("🍽️ 外食/人", solo_n),
             ("🍚 主食/人", staple_n),
-            ("📊 合计",    total),
-        ]:
+        ]
+        # Snacks are rarer than the fixed rows; only show the row on a day that
+        # had any, so the usual table keeps its shape.
+        if res.get("snack_ings"):
+            meal_rows.append(("🍪 零食/人", snack_n))
+        meal_rows.append(("📊 合计", total))
+        for label, d in meal_rows:
             row = {"餐次": label}
             for k, h in zip(tbl_keys, tbl_heads):
                 row[h] = round(float(d.get(k, 0.0)), 1)

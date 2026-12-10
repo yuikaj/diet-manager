@@ -31,12 +31,15 @@ def save_daily_log(
     staple_ings: list = None,
     addon_ings: list = None,
     solo_ings: list = None,
+    snack_ings: list = None,
     ingredients_snapshot: list = None,
 ) -> None:
     """Upsert today's nutrition log.
 
-    addon_ings (两人共用的临时加菜, halved) and solo_ings (外食/只有我吃的, not
-    halved) ride along in the dinner_placeholder blob next to the fruit list.
+    addon_ings (两人共用的临时加菜, halved), solo_ings (外食/只有我吃的, not
+    halved) and snack_ings (零食/加餐, not halved, independent of dinner) ride
+    along in the dinner_placeholder blob next to the fruit list. Records
+    written before snack_ings existed simply lack the key: readers must .get().
     They used to reach the log only as bare names inside ingredients_snapshot,
     with their grams dropped — so 单日详情 could not rebuild them, and re-saving
     a day through the editor recomputed it without them and silently subtracted
@@ -53,6 +56,7 @@ def save_daily_log(
             "fruit_g_each": fruit_g,
             "addon_ings": addon_ings or [],
             "solo_ings": solo_ings or [],
+            "snack_ings": snack_ings or [],
         }, ensure_ascii=False)
 
         existing = conn.execute(

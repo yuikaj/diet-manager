@@ -13,6 +13,7 @@ _FD_KEYS = (
     "fd_bfst_skip", "fd_bfst_custom_txt", "fd_lunch_skip", "fd_lunch_custom_txt",
     "fd_staple_choice", "fd_staple_g", "fd_staple_custom_txt",
     "fd_fruits", "fd_fruit_g", "fd_dinner_addons_txt", "fd_dinner_solo_txt",
+    "fd_snack_txt",
 )
 
 

@@ -237,6 +237,7 @@ def compute_fullday_silent() -> dict:
     staple_custom_txt = st.session_state.get("fd_staple_custom_txt", "").strip()
     dinner_addons_txt = st.session_state.get("fd_dinner_addons_txt", "").strip()
     dinner_solo_txt   = st.session_state.get("fd_dinner_solo_txt", "").strip()
+    snack_txt         = st.session_state.get("fd_snack_txt", "").strip()
 
     staple_ings = []
     if staple_choice == "🍚 白米饭":
@@ -258,6 +259,7 @@ def compute_fullday_silent() -> dict:
         plan_ph=list(st.session_state.get("plan_ph", [])),
         addon_ings=_parse_placeholder(dinner_addons_txt) if dinner_addons_txt else [],
         solo_ings=_parse_placeholder(dinner_solo_txt) if dinner_solo_txt else [],
+        snack_ings=_parse_placeholder(snack_txt) if snack_txt else [],
         staple_ings=staple_ings,
     )
 
@@ -265,11 +267,17 @@ def compute_fullday_silent() -> dict:
 def compute_fullday(*, bfst_skip=False, bfst_custom_ings=None,
                     lunch_skip=False, lunch_custom_ings=None,
                     fruits=None, fruit_g=65, rids=None, plan_ph=None,
-                    addon_ings=None, solo_ings=None, staple_ings=None) -> dict:
+                    addon_ings=None, solo_ings=None, staple_ings=None,
+                    snack_ings=None) -> dict:
     """The arithmetic, on explicit inputs — no session state, no widgets.
 
     custom_ings=None means "ate the usual"; an empty list means the same. Pass
     skip=True for a meal that did not happen.
+
+    snack_ings is the fifth bucket: 零食 / 加餐 eaten outside the four meals
+    (a bag of chips after dinner, afternoon tea, 夜宵). Same shape and same
+    rule as solo_ings — per person, never halved — but kept apart from dinner
+    so that neither the dinner row nor the PDF's dinner figure absorbs it.
     """
     zero = {k: 0.0 for k in _NUTR_KEYS}
     # Ingredients no tier could price. Every branch below throws away the
@@ -291,6 +299,7 @@ def compute_fullday(*, bfst_skip=False, bfst_custom_ings=None,
     # halved the way a shared pot is. Putting a restaurant meal in addon_ings
     # would silently record half of it.
     solo_ings   = list(solo_ings or [])
+    snack_ings  = list(snack_ings or [])
     staple_ings = list(staple_ings or [])
     bfst_custom_ings  = list(bfst_custom_ings or [])
     lunch_custom_ings = list(lunch_custom_ings or [])
@@ -366,21 +375,30 @@ def compute_fullday(*, bfst_skip=False, bfst_custom_ings=None,
         staple_n     = {k: getattr(sn, k, 0.0) for k in _NUTR_KEYS}
         staple_names = [i["name"] for i in staple_ings]
 
-    total    = _add_nutr(bfst_n, fruit_n, lunch_n, dinner_n, solo_n, staple_n)
+    # ── Snacks (per person, not ÷2; nothing to do with dinner) ──
+    snack_n, snack_names = dict(zero), []
+    if snack_ings:
+        kn = _calc(snack_ings)
+        snack_n     = {k: getattr(kn, k, 0.0) for k in _NUTR_KEYS}
+        snack_names = [i["name"] for i in snack_ings]
+
+    total    = _add_nutr(bfst_n, fruit_n, lunch_n, dinner_n, solo_n, staple_n, snack_n)
     # Daily supplements land on top of everything eaten (see get_supplements).
     supp = get_supplements()
     for k, v in supp.items():
         if k in total:
             total[k] = total[k] + float(v or 0)
     snapshot = list(dict.fromkeys(bfst_names + sel_fruits + lunch_names
-                                  + dinner_names + solo_names + staple_names))
+                                  + dinner_names + solo_names + staple_names
+                                  + snack_names))
 
     return {
         "total": total, "supplements": supp, "bfst": bfst_n, "fruit": fruit_n,
         "lunch": lunch_n, "dinner": dinner_n, "solo": solo_n, "staple": staple_n,
+        "snack": snack_n,
         "bfst_skip": bfst_skip, "lunch_skip": lunch_skip,
         "bfst_custom_ings": bfst_custom_ings, "lunch_custom_ings": lunch_custom_ings,
-        "staple_ings": staple_ings, "solo_ings": solo_ings,
+        "staple_ings": staple_ings, "solo_ings": solo_ings, "snack_ings": snack_ings,
         "addon_ings": addon_ings, "plan_ph": plan_ph,
         # Names that priced at zero because no tier knew them. Surfaced by the
         # callers rather than swallowed — see _calc above.
@@ -412,6 +430,8 @@ def get_pdf_nutrition_dict(fd: dict = None) -> dict:
         "breakfast_protein": fd["bfst"]["protein"] + fd["lunch"]["protein"] + fd["fruit"]["protein"],
         "lunch_kcal":        0,   # combined into breakfast row in PDF layout
         "lunch_protein":     0,
+        # Deliberately without fd["snack"]: the PDF is a dinner menu and 零食 is
+        # not dinner. Snacks still reach the total_* rows below through t.
         "dinner_kcal":       fd["dinner"]["kcal"]    + fd["solo"]["kcal"]    + fd["staple"]["kcal"],
         "dinner_protein":    fd["dinner"]["protein"] + fd["solo"]["protein"] + fd["staple"]["protein"],
         "total_kcal":        t["kcal"],

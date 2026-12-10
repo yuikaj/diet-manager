@@ -165,6 +165,57 @@ class TestFullDayHalving(_FullDayCase):
         self.assertEqual(parts, day["total"]["kcal"])
 
 
+class TestFullDaySnacks(_FullDayCase):
+    """The fifth bucket. 「晚饭正常吃了、又加了一袋薯片」 used to have nowhere to go
+    but the 外食 box, where it counted as dinner. Same rule as 外食 (per person,
+    not halved), its own row, nothing to do with the dinner figure."""
+
+    def test_snack_is_not_halved(self):
+        """50 g of chips is 50 g eaten, not 25 g."""
+        day = self.day(snack_ings=[_g("薯片", 50)])
+        self.assertEqual(day["snack"]["kcal"], 50.0)
+        self.assertEqual(day["total"]["kcal"], 50.0)
+
+    def test_snack_lands_in_total_and_in_its_own_bucket_only(self):
+        day = self.day(solo_ings=[_g("牛肉面", 500)], snack_ings=[_g("薯片", 50)])
+        self.assertEqual(day["solo"]["kcal"], 500.0)
+        self.assertEqual(day["snack"]["kcal"], 50.0)
+        self.assertEqual(day["dinner"]["kcal"], 0.0)
+        self.assertEqual(day["total"]["kcal"], 550.0)
+
+    def test_unknown_snack_is_reported_in_missing(self):
+        day = self.day(snack_ings=[_g("薯片", 50), _g("?奶茶", 500)])
+        self.assertEqual(day["missing"], ["?奶茶"])
+        self.assertEqual(day["total"]["kcal"], 50.0)
+
+    def test_snack_ings_are_returned_for_persistence(self):
+        day = self.day(snack_ings=[_g("薯片", 50)])
+        self.assertEqual([i["name"] for i in day["snack_ings"]], ["薯片"])
+        self.assertIn("薯片", day["snapshot"])
+
+    def test_rows_still_add_up_with_snacks(self):
+        day = self.day(addon_ings=[_g("莴笋", 100)], solo_ings=[_g("面", 200)],
+                       staple_ings=[_g("米饭", 100)], snack_ings=[_g("薯片", 50)])
+        parts = sum(day[k]["kcal"] for k in
+                    ("bfst", "fruit", "lunch", "dinner", "solo", "staple", "snack"))
+        self.assertEqual(parts, day["total"]["kcal"])
+
+    def test_omitting_snack_ings_changes_nothing(self):
+        """Regression: every caller that predates the parameter must get the
+        exact same dict it got before, field for field, plus an empty bucket."""
+        kw = dict(addon_ings=[_g("莴笋", 100)], solo_ings=[_g("面", 200)],
+                  staple_ings=[_g("米饭", 100)], fruits=["苹果"], fruit_g=65)
+        before = self.day(**kw)
+        after = self.day(snack_ings=None, **kw)
+        self.assertEqual(before, after)
+        self.assertEqual(after["snack_ings"], [])
+        self.assertEqual(after["snack"]["kcal"], 0.0)
+        # and the fields older callers already read are untouched
+        for k in ("total", "bfst", "fruit", "lunch", "dinner", "solo", "staple",
+                  "missing", "snapshot", "solo_ings", "addon_ings", "rids"):
+            self.assertIn(k, after)
+
+
 class TestFullDayBookkeeping(_FullDayCase):
 
     def test_supplements_land_only_in_the_total(self):
