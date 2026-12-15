@@ -392,6 +392,9 @@ def _tab_fullday() -> None:
             solo_ings=res.get("solo_ings") or [],
             snack_ings=res.get("snack_ings") or [],
             ingredients_snapshot=res.get("snapshot") or [],
+            # simple_ings / leftovers deliberately NOT passed: None keeps what
+            # 「随时记一笔」 stored for today (`total` already includes them via
+            # compute_fullday_silent). Passing [] here would erase them.
         )
         st.success(f"✅ {today} 记录已保存")
 

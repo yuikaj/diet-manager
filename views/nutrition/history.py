@@ -7,7 +7,11 @@ import streamlit as st
 
 from db.daily_log import get_recent_logs_full, save_daily_log
 from db.recipes import get_recipe
-from utils.cache import get_all_recipes_cached as get_all_recipes
+from utils.cache import (
+    get_all_recipes_cached as get_all_recipes,
+    get_all_inventory_cached as get_all_inventory,
+)
+from utils.day_merge import day_from_log, describe_extras, expand_leftovers, expand_simple
 from utils.nutrition_lookup import lookup_ingredient, to_grams
 
 from .settings import _SATFAT_ENERGY_LIMIT, get_fruits_list, remember_new_fruits
@@ -77,31 +81,39 @@ def _log_meal_sources(log: dict) -> list:
         label = f"{icon} {'常规' if mode != 'custom' else '自定义'}{meal}"
         out.append((label, ings, 1.0))
 
-    extra = json.loads(log.get("dinner_placeholder") or "{}")
-    fruits, fruit_g = extra.get("fruits") or [], float(extra.get("fruit_g_each") or 65)
+    # Everything below the two fixed meals is read through day_from_log — the
+    # one decoder of the row (utils.day_merge) — so this replay, the editor and
+    # the increment merge cannot disagree about what a blob key means.
+    day = day_from_log(log)
+    fruits, fruit_g = day["fruits"], float(day["fruit_g"])
     if fruits:
         out.append(("🍎 水果",
                     [{"name": f, "amount": fruit_g, "unit": "g", "intake_ratio": 1.0}
                      for f in fruits], 1.0))
 
-    for rid in json.loads(log.get("dinner_recipe_ids") or "[]"):
+    for rid in day["rids"]:
         r = get_recipe(rid)
         if r is None:
             continue
         out.append((f"🌙 {r['name']}", recipe_ings_for_two(rid, r), 2.0))
 
     # Shared with the dishes, so same divisor; 外食 is already a single portion.
-    if addons := (extra.get("addon_ings") or []):
+    if addons := day["addon_ings"]:
         out.append(("➕ 临时加菜", addons, 2.0))
-    if solo := (extra.get("solo_ings") or []):
+    if solo := day["solo_ings"]:
         out.append(("🍽️ 外食 / 只有我吃的", solo, 1.0))
     # Fifth bucket (decisions §58): per person, never halved. Older records
     # simply lack the key, so .get() and nothing else.
-    if snack := (extra.get("snack_ings") or []):
+    if snack := day["snack_ings"]:
         out.append(("🍪 零食 / 加餐", snack, 1.0))
+    # 「随时记一笔」 buckets: stored raw, expanded here the same way the engine
+    # does (portion_weight_g × 份; recipe-for-two × share). Both per person.
+    if simple := day["simple_ings"]:
+        out.append(("🥬 简单菜", expand_simple(simple, get_all_inventory()), 1.0))
+    if leftovers := day["leftovers"]:
+        out.append(("🍲 剩菜", expand_leftovers(leftovers, recipe_ings_for_two), 1.0))
 
-    staple = json.loads(log.get("dinner_staple") or "[]")
-    if staple:
+    if staple := day["staple_ings"]:
         out.append(("🍚 主食", staple, 1.0))
     return out
 
@@ -466,6 +478,15 @@ def _day_editor(default_date, logs_by_date: dict) -> None:
             st.caption(f"　⚠️ {lbl}有 {len(dropped)} 行读不出数量，会被忽略："
                        f"`{'` `'.join(dropped)}` —— 格式是 `名称 数量 单位`")
 
+    # 简单菜 / 剩菜 logged through 「随时记一笔」 have no editor here (they are
+    # 份 and shares, not gram lines); they are shown so the day reads whole and
+    # passed back untouched on save — dropping them would be the §42g bug.
+    stored_day = day_from_log(log)
+    if stored_day["simple_ings"] or stored_day["leftovers"]:
+        st.caption("　这天还记了：" + describe_extras(stored_day["simple_ings"],
+                                                     stored_day["leftovers"])
+                   + "　_(随时记一笔写入，保存时原样保留)_")
+
     st.markdown("**🍚 主食（每人）**")
     stored_staple = json.loads(log.get("dinner_staple") or "[]")
     if not stored_staple:
@@ -496,6 +517,8 @@ def _day_editor(default_date, logs_by_date: dict) -> None:
             solo_ings=_parse_placeholder(solo_txt) if solo_txt.strip() else [],
             snack_ings=_parse_placeholder(snack_txt) if snack_txt.strip() else [],
             staple_ings=staple_ings,
+            simple_ings=expand_simple(stored_day["simple_ings"], get_all_inventory()),
+            leftover_ings=expand_leftovers(stored_day["leftovers"], recipe_ings_for_two),
         )
         save_daily_log(
             iso, res["total"], rids, fruits, int(fruit_g),
@@ -506,6 +529,8 @@ def _day_editor(default_date, logs_by_date: dict) -> None:
             solo_ings=res.get("solo_ings") or [],
             snack_ings=res.get("snack_ings") or [],
             ingredients_snapshot=res["snapshot"],
+            simple_ings=stored_day["simple_ings"],
+            leftovers=stored_day["leftovers"],
         )
         msg = (f"✅ {iso} 已保存：{res['total']['kcal']:.0f} kcal · "
                f"蛋白质 {res['total']['protein']:.1f}g")

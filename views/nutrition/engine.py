@@ -10,7 +10,11 @@ from typing import Optional
 
 import streamlit as st
 
+from datetime import datetime
+
+from db.inventory import get_all_inventory
 from db.recipes import get_ingredients, get_recipe
+from utils.day_merge import expand_leftovers, expand_simple, stored_extra_buckets
 from utils.nutrition_lookup import calc_nutrition_with_breakdown
 
 from .settings import (
@@ -246,6 +250,12 @@ def compute_fullday_silent() -> dict:
     elif staple_choice == "✏️ 自定义" and staple_custom_txt:
         staple_ings = _parse_placeholder(staple_custom_txt)
 
+    # 简单菜 / 剩菜 logged for today through 「随时记一笔」 live only in the
+    # stored row (no widget holds them), so they are read back here: every
+    # whole-row save that goes through this adapter would otherwise compute a
+    # total without them while save_daily_log(None) keeps their entries.
+    simple_ings, leftover_ings = stored_extra_ings(datetime.now().strftime("%Y-%m-%d"))
+
     return compute_fullday(
         bfst_skip=bfst_skip,
         bfst_custom_ings=_parse_placeholder(bfst_custom_txt) if bfst_custom_txt else None,
@@ -261,14 +271,32 @@ def compute_fullday_silent() -> dict:
         solo_ings=_parse_placeholder(dinner_solo_txt) if dinner_solo_txt else [],
         snack_ings=_parse_placeholder(snack_txt) if snack_txt else [],
         staple_ings=staple_ings,
+        simple_ings=simple_ings,
+        leftover_ings=leftover_ings,
     )
+
+
+def stored_extra_ings(date: str) -> tuple:
+    """The 简单菜 / 剩菜 stored for `date`, already expanded to per-person
+    ingredients: (simple_ings, leftover_ings) for compute_fullday.
+
+    One helper so the three whole-row save paths (今日规划, 全日营养 保存,
+    单日详情 编辑) expand them identically — through the inventory's
+    portion_weight_g and recipe_ings_for_two, the same two gram sources
+    everything else uses (§33b/§34).
+    """
+    raw_simple, raw_left = stored_extra_buckets(date)
+    if not raw_simple and not raw_left:
+        return [], []
+    return (expand_simple(raw_simple, get_all_inventory()) if raw_simple else [],
+            expand_leftovers(raw_left, recipe_ings_for_two) if raw_left else [])
 
 
 def compute_fullday(*, bfst_skip=False, bfst_custom_ings=None,
                     lunch_skip=False, lunch_custom_ings=None,
                     fruits=None, fruit_g=65, rids=None, plan_ph=None,
                     addon_ings=None, solo_ings=None, staple_ings=None,
-                    snack_ings=None) -> dict:
+                    snack_ings=None, simple_ings=None, leftover_ings=None) -> dict:
     """The arithmetic, on explicit inputs — no session state, no widgets.
 
     custom_ings=None means "ate the usual"; an empty list means the same. Pass
@@ -278,6 +306,13 @@ def compute_fullday(*, bfst_skip=False, bfst_custom_ings=None,
     (a bag of chips after dinner, afternoon tea, 夜宵). Same shape and same
     rule as solo_ings — per person, never halved — but kept apart from dinner
     so that neither the dinner row nor the PDF's dinner figure absorbs it.
+
+    simple_ings / leftover_ings are the 「随时记一笔」 buckets, ALREADY expanded
+    to per-person ingredients by utils.day_merge (expand_simple /
+    expand_leftovers): 简单菜 is portion_weight_g × 份, 剩菜 is a cooked-for-two
+    recipe × share. Per person, never halved here — a leftover's share has
+    done the dividing. Omit both and the result is field-for-field what it
+    was before they existed.
     """
     zero = {k: 0.0 for k in _NUTR_KEYS}
     # Ingredients no tier could price. Every branch below throws away the
@@ -300,6 +335,8 @@ def compute_fullday(*, bfst_skip=False, bfst_custom_ings=None,
     # would silently record half of it.
     solo_ings   = list(solo_ings or [])
     snack_ings  = list(snack_ings or [])
+    simple_ings   = list(simple_ings or [])
+    leftover_ings = list(leftover_ings or [])
     staple_ings = list(staple_ings or [])
     bfst_custom_ings  = list(bfst_custom_ings or [])
     lunch_custom_ings = list(lunch_custom_ings or [])
@@ -382,7 +419,21 @@ def compute_fullday(*, bfst_skip=False, bfst_custom_ings=None,
         snack_n     = {k: getattr(kn, k, 0.0) for k in _NUTR_KEYS}
         snack_names = [i["name"] for i in snack_ings]
 
-    total    = _add_nutr(bfst_n, fruit_n, lunch_n, dinner_n, solo_n, staple_n, snack_n)
+    # ── 简单菜 / 剩菜 (per person, not ÷2; see docstring) ─────
+    simple_n, simple_names = dict(zero), []
+    if simple_ings:
+        sm = _calc(simple_ings)
+        simple_n     = {k: getattr(sm, k, 0.0) for k in _NUTR_KEYS}
+        simple_names = [i["name"] for i in simple_ings]
+
+    leftover_n, leftover_names = dict(zero), []
+    if leftover_ings:
+        lf = _calc(leftover_ings)
+        leftover_n     = {k: getattr(lf, k, 0.0) for k in _NUTR_KEYS}
+        leftover_names = [i["name"] for i in leftover_ings]
+
+    total    = _add_nutr(bfst_n, fruit_n, lunch_n, dinner_n, solo_n, staple_n, snack_n,
+                         simple_n, leftover_n)
     # Daily supplements land on top of everything eaten (see get_supplements).
     supp = get_supplements()
     for k, v in supp.items():
@@ -390,15 +441,16 @@ def compute_fullday(*, bfst_skip=False, bfst_custom_ings=None,
             total[k] = total[k] + float(v or 0)
     snapshot = list(dict.fromkeys(bfst_names + sel_fruits + lunch_names
                                   + dinner_names + solo_names + staple_names
-                                  + snack_names))
+                                  + snack_names + simple_names + leftover_names))
 
     return {
         "total": total, "supplements": supp, "bfst": bfst_n, "fruit": fruit_n,
         "lunch": lunch_n, "dinner": dinner_n, "solo": solo_n, "staple": staple_n,
-        "snack": snack_n,
+        "snack": snack_n, "simple": simple_n, "leftover": leftover_n,
         "bfst_skip": bfst_skip, "lunch_skip": lunch_skip,
         "bfst_custom_ings": bfst_custom_ings, "lunch_custom_ings": lunch_custom_ings,
         "staple_ings": staple_ings, "solo_ings": solo_ings, "snack_ings": snack_ings,
+        "simple_ings": simple_ings, "leftover_ings": leftover_ings,
         "addon_ings": addon_ings, "plan_ph": plan_ph,
         # Names that priced at zero because no tier knew them. Surfaced by the
         # callers rather than swallowed — see _calc above.
@@ -430,8 +482,9 @@ def get_pdf_nutrition_dict(fd: dict = None) -> dict:
         "breakfast_protein": fd["bfst"]["protein"] + fd["lunch"]["protein"] + fd["fruit"]["protein"],
         "lunch_kcal":        0,   # combined into breakfast row in PDF layout
         "lunch_protein":     0,
-        # Deliberately without fd["snack"]: the PDF is a dinner menu and 零食 is
-        # not dinner. Snacks still reach the total_* rows below through t.
+        # Deliberately without fd["snack"], fd["simple"] or fd["leftover"]: the
+        # PDF is a menu of tonight's dishes, and 零食 / 简单菜 / 剩菜 are not
+        # that. All three still reach the total_* rows below through t.
         "dinner_kcal":       fd["dinner"]["kcal"]    + fd["solo"]["kcal"]    + fd["staple"]["kcal"],
         "dinner_protein":    fd["dinner"]["protein"] + fd["solo"]["protein"] + fd["staple"]["protein"],
         "total_kcal":        t["kcal"],
