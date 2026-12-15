@@ -33,6 +33,8 @@ def save_daily_log(
     solo_ings: list = None,
     snack_ings: list = None,
     ingredients_snapshot: list = None,
+    simple_ings: list = None,
+    leftovers: list = None,
 ) -> None:
     """Upsert today's nutrition log.
 
@@ -44,6 +46,16 @@ def save_daily_log(
     with their grams dropped — so 单日详情 could not rebuild them, and re-saving
     a day through the editor recomputed it without them and silently subtracted
     their calories.
+
+    simple_ings / leftovers (「随时记一笔」, utils.day_merge) are stored RAW —
+    `{name, portions, extras, deducted}` and `{dish, share, recipe_id, items}`
+    — not as expanded ingredients, so a day can be re-expanded against the
+    current inventory weights and so `deducted` survives. They follow a
+    different None rule from every other argument: **None keeps whatever the
+    row already holds, only [] clears.** The other three save paths (今日规划
+    确认/打印, 全日营养 保存, 单日详情 编辑) upsert the whole row from widgets
+    that never held these two buckets; with the usual "None → []" a 简单菜
+    logged at noon would be erased by the evening's save.
     """
     conn = get_connection()
     try:
@@ -51,17 +63,29 @@ def save_daily_log(
         lunch_mode = "skip" if lunch_skip else ("custom" if lunch_custom_ings else "default")
         breakfast_json = json.dumps({"mode": bfst_mode,  "custom": bfst_custom_ings  or []}, ensure_ascii=False)
         lunch_json     = json.dumps({"mode": lunch_mode, "custom": lunch_custom_ings or []}, ensure_ascii=False)
+        existing = conn.execute(
+            "SELECT id, dinner_placeholder FROM daily_logs WHERE date=?", (date,)
+        ).fetchone()
+
+        if simple_ings is None or leftovers is None:
+            try:
+                prev = json.loads((existing["dinner_placeholder"] if existing else None) or "{}")
+            except ValueError:
+                prev = {}
+            if simple_ings is None:
+                simple_ings = prev.get("simple_ings") or []
+            if leftovers is None:
+                leftovers = prev.get("leftovers") or []
+
         extra_json     = json.dumps({
             "fruits": fruit_names,
             "fruit_g_each": fruit_g,
             "addon_ings": addon_ings or [],
             "solo_ings": solo_ings or [],
             "snack_ings": snack_ings or [],
+            "simple_ings": simple_ings,
+            "leftovers": leftovers,
         }, ensure_ascii=False)
-
-        existing = conn.execute(
-            "SELECT id FROM daily_logs WHERE date=?", (date,)
-        ).fetchone()
 
         fields = dict(
             breakfast=breakfast_json,

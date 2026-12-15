@@ -4,6 +4,22 @@ from typing import Optional
 from db.init_db import get_connection
 
 
+# Starting point for a new item's 每份克重, by category. Only a prefill — the
+# real weight varies per item (一根黄瓜 vs 一斤青菜), so the add form and the
+# ⚖️ 每份克重 panel both let you override it. Single definition on purpose:
+# this used to be duplicated across the add form (which silently used the
+# db-layer default of 200 for everything), the AI importer and the shopping
+# list, so how much "1 份" weighed depended on which screen created the row.
+# Lives in db/ (not views/) so utils.day_merge can price a 简单菜 whose row has
+# no weight without importing streamlit.
+_PORTION_DEFAULT_G = {"leafy_veg": 500.0, "protein": 300.0}
+_PORTION_FALLBACK_G = 200.0
+
+
+def default_portion_g(category: str) -> float:
+    return _PORTION_DEFAULT_G.get(category, _PORTION_FALLBACK_G)
+
+
 # ─── Inventory ────────────────────────────────────────────────
 
 def get_all_inventory() -> dict:

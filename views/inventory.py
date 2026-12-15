@@ -16,18 +16,11 @@ from utils.inventory_state import HIGH_STOCK_PORTIONS, canonical
 
 _INV_CATEGORIES = ["leafy_veg", "protein", "seasoning", "dry_goods", "other"]
 
-# Starting point for a new item's 每份克重, by category. Only a prefill — the
-# real weight varies per item (一根黄瓜 vs 一斤青菜), so the add form and the
-# ⚖️ 每份克重 panel both let you override it. Single definition on purpose:
-# this used to be duplicated across the add form (which silently used the
-# db-layer default of 200 for everything), the AI importer and the shopping
-# list, so how much "1 份" weighed depended on which screen created the row.
-_PORTION_DEFAULT_G = {"leafy_veg": 500.0, "protein": 300.0}
-_PORTION_FALLBACK_G = 200.0
+# default_portion_g / _PORTION_FALLBACK_G live in db.inventory now (shared with
+# utils.day_merge, which has no streamlit); imported here so every existing
+# `from views.inventory import default_portion_g` keeps working.
+from db.inventory import default_portion_g, _PORTION_FALLBACK_G  # noqa: E402
 
-
-def default_portion_g(category: str) -> float:
-    return _PORTION_DEFAULT_G.get(category, _PORTION_FALLBACK_G)
 _INV_CAT_LABELS = {
     "leafy_veg": "🥬 叶菜/时令",
     "protein":   "🥩 蛋白/冷库",

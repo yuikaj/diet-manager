@@ -61,6 +61,27 @@ def get_all_recipes(
     return [_parse(r) for r in rows]
 
 
+def get_recent_cooked(days: int = 7) -> list:
+    """Recipes cooked within the last `days` days, most recent first.
+
+    「剩菜」 in a logged sentence (「吃了半只昨天的鸡」) is matched against this
+    list by name (utils.day_merge.match_recent_recipe); 7 days is as long as a
+    cooked dish plausibly survives in the fridge. Rows whose last_cooked is
+    NULL never qualify.
+    """
+    conn = get_connection()
+    try:
+        rows = conn.execute(
+            "SELECT * FROM recipes WHERE last_cooked IS NOT NULL "
+            "AND last_cooked >= datetime('now','localtime', ?) "
+            "ORDER BY last_cooked DESC",
+            (f"-{int(days)} days",),
+        ).fetchall()
+    finally:
+        conn.close()
+    return [_parse(r) for r in rows]
+
+
 def get_recipe(recipe_id: str) -> Optional[dict]:
     conn = get_connection()
     row = conn.execute("SELECT * FROM recipes WHERE id=?", (recipe_id,)).fetchone()
