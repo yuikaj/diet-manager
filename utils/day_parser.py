@@ -40,8 +40,10 @@ all of them members of ``views.nutrition.state._FD_KEYS``.
 from __future__ import annotations
 
 import json
+import math
 import os
 import re
+from datetime import date, datetime, timedelta
 from typing import Optional
 
 # ── Shared constants with views/nutrition/engine.py ──────────────────
@@ -111,10 +113,15 @@ _PROMPT = """你是家庭饮食记录助手。用户用一两句话描述今天�
 """
 
 
-# ── Gemini call ───────────────────────────────────────────────
-def parse_day_text(text: str, known_fruits: Optional[list] = None) -> dict:
-    """One Gemini call → normalised dict (see module docstring for the shape).
+# ── Gemini call (shared by the whole-day and the delta parser) ─
+_MODEL = "gemini-flash-lite-latest"
 
+
+def _call_gemini_json(prompt: str) -> dict:
+    """The one place in this module that talks to Gemini.
+
+    JSON mode, temperature 0.1, **no tools** (decisions §54: a Google Search
+    tool on the free tier is an instant 429; the bare model is fine).
     Raises RuntimeError when the key is missing, and lets API / JSON errors
     propagate: the caller shows them on the next run (CLAUDE.md 33d pattern).
     """
@@ -129,9 +136,8 @@ def parse_day_text(text: str, known_fruits: Optional[list] = None) -> dict:
 
     client = genai.Client(api_key=api_key)
     resp = client.models.generate_content(
-        model="gemini-flash-lite-latest",
-        contents=_PROMPT.format(raw=text.strip(),
-                                fruits="、".join(known_fruits or []) or "（无）"),
+        model=_MODEL,
+        contents=prompt,
         config=types.GenerateContentConfig(
             response_mime_type="application/json",
             temperature=0.1,
@@ -139,7 +145,14 @@ def parse_day_text(text: str, known_fruits: Optional[list] = None) -> dict:
     )
     body = re.sub(r"^```(?:json)?\s*", "", (resp.text or "").strip())
     body = re.sub(r"\s*```$", "", body)
-    return normalize_parsed(json.loads(body))
+    return json.loads(body)
+
+
+def parse_day_text(text: str, known_fruits: Optional[list] = None) -> dict:
+    """One Gemini call → normalised dict (see module docstring for the shape)."""
+    prompt = _PROMPT.format(raw=text.strip(),
+                            fruits="、".join(known_fruits or []) or "（无）")
+    return normalize_parsed(_call_gemini_json(prompt))
 
 
 def normalize_parsed(raw: dict) -> dict:
@@ -361,3 +374,602 @@ def plan_prefill(parsed: dict, current: dict) -> tuple:
             diff.append(f"零食：{before} → 没吃零食")
 
     return values, diff
+
+
+# ═════════════════════════════════════════════════════════════════
+# 「随时记一笔」— incremental (delta) parsing
+# ═════════════════════════════════════════════════════════════════
+#
+# The whole-day parser above describes one day in one go. The delta parser
+# describes a CHANGE to one day: which meals the sentence talks about, whether
+# it appends to / replaces / skips them, and which day it is about. Sections
+# not mentioned are ``op: "keep"`` and the merge engine (utils/day_merge.py)
+# leaves them alone. Same Gemini client, same JSON mode, same "prefill only,
+# never write the DB" rule.
+#
+# Output schema (every key present after ``normalize_delta``; field names are
+# a contract with ``merge_day`` — do not rename)::
+#
+#   date       : "YYYY-MM-DD" | None            (None = today)
+#   breakfast  : {"op": keep|default|skip|replace, "items": [item]}
+#   lunch      : same as breakfast
+#   dinner     : {"op": keep|replace|append, "plan": bool, "recipes": [str],
+#                 "addon": [item], "solo": [item],
+#                 "simple":   [{"name", "portions", "extras": [item], "estimated"}],
+#                 "leftover": [{"dish", "share", "items": [item], "estimated"}]}
+#   snack      : {"op": keep|replace|append, "items": [item]}
+#   fruits     : {"op": keep|replace, "names": [str], "g_each": number|None}
+#   staple     : {"op": keep|replace|skip, "items": [item]}
+#   _warnings  : [str]   (normaliser notes for the confirm card; never a reason to abort)
+#
+#   item = {"name": str, "grams": float, "estimated": bool}
+#
+# ``simple`` is counted in 份 (portions), not grams — 「微波了 1 份生菜」 is a
+# household portion of an inventory item, extras are the condiments added on
+# top in grams. ``leftover.share`` is the fraction of the whole (two-person)
+# dish eaten; ``items`` are the model's common-sense gram guesses, a fallback
+# for when the dish can't be matched to a recipe.
+
+DELTA_PAST_DAYS = 60     # how far back a sentence may refer
+DELTA_FUTURE_DAYS = 7    # 「明天中午打算…」 is allowed, a month ahead is not
+
+_DELTA_OPS = {
+    "breakfast": ("keep", "default", "skip", "replace"),
+    "lunch":     ("keep", "default", "skip", "replace"),
+    "dinner":    ("keep", "replace", "append"),
+    "snack":     ("keep", "replace", "append"),
+    "fruits":    ("keep", "replace"),
+    "staple":    ("keep", "replace", "skip"),
+}
+# op to assume when the model forgot the field but filled the section
+_DELTA_INFERRED_OP = {"breakfast": "replace", "lunch": "replace", "dinner": "append",
+                      "snack": "append", "fruits": "replace", "staple": "replace"}
+_DELTA_ZH = {"breakfast": "早餐", "lunch": "午餐", "dinner": "晚餐",
+             "snack": "零食", "fruits": "水果", "staple": "主食"}
+_OP_ZH = {"keep": "保持", "default": "照常", "skip": "没吃", "replace": "改成", "append": "追加"}
+
+_WEEKDAY_ZH = "一二三四五六日"
+
+
+def _weekday_zh(d: date) -> str:
+    return "周" + _WEEKDAY_ZH[d.weekday()]
+
+
+# ── date words → absolute date (local fallback, no network) ───
+_CN_DIGITS = {"〇": 0, "零": 0, "一": 1, "二": 2, "两": 2, "三": 3, "四": 4,
+              "五": 5, "六": 6, "七": 7, "八": 8, "九": 9}
+_NUM_RE = r"(?:\d{1,2}|[一二两三四五六七八九十]{1,3})"
+_RELATIVE_DAYS = {
+    "大前天": -3, "前天": -2, "昨天": -1, "昨晚": -1, "昨日": -1,
+    "今天": 0, "今晚": 0, "今早": 0, "今日": 0,
+    "明天": 1, "明早": 1, "明晚": 1, "明日": 1, "后天": 2,
+}
+_DATE_WORD_RE = re.compile(
+    r"(?P<rel>大前天|前天|昨天|昨晚|昨日|今天|今晚|今早|今日|明天|明早|明晚|明日|后天)"
+    r"|(?P<month>" + _NUM_RE + r")\s*月\s*(?P<mday>" + _NUM_RE + r")\s*[日号]"
+    r"|(?P<day>" + _NUM_RE + r")\s*[日号]"
+    r"|(?P<wprefix>上+|下+)?(?:周|星期|礼拜)(?P<wd>[一二三四五六日天])"
+)
+
+
+def _cn_int(s: str) -> Optional[int]:
+    """'12' / '十二' / '二十一' → int; None when it is not a number."""
+    s = s.strip()
+    if s.isdigit():
+        return int(s)
+    try:
+        if "十" in s:
+            tens, _, ones = s.partition("十")
+            return (_CN_DIGITS[tens] if tens else 1) * 10 + (_CN_DIGITS[ones] if ones else 0)
+        return _CN_DIGITS[s]
+    except KeyError:
+        return None
+
+
+def _safe_date(y: int, m: int, d: int) -> Optional[date]:
+    try:
+        return date(y, m, d)
+    except ValueError:
+        return None
+
+
+def _pick_in_window(cands: list, today: date) -> Optional[date]:
+    """The candidate inside [today-60d, today+7d] closest to today (so 「2 号」
+    said on Dec 30 is Jan 2, 「28 号」 said on Dec 2 is Nov 28); when none is
+    in the window, the first non-None one, which normalize_delta then warns
+    about."""
+    lo, hi = today - timedelta(days=DELTA_PAST_DAYS), today + timedelta(days=DELTA_FUTURE_DAYS)
+    cands = [c for c in cands if c is not None]
+    inside = [c for c in cands if lo <= c <= hi]
+    if inside:
+        return min(inside, key=lambda c: abs((c - today).days))
+    return cands[0] if cands else None
+
+
+def _local_date_from_text(text: str, today: date) -> Optional[date]:
+    """Regex fallback for 「昨天 / 前天 / 明天 / 12 号 / 3 月 5 日 / 周三 / 上周五」.
+
+    The leftmost date word wins. Month-less 「N 号」 means this month unless
+    that is more than a week ahead, then last month; 「N 月 N 日」 picks the
+    year that lands in the window (so 「12 月 30 号」 said on Jan 2 is last
+    year). 「周X」 is the most recent such day, today included; 「上周X」 is
+    that weekday of the previous Mon–Sun week.
+    """
+    m = _DATE_WORD_RE.search(text or "")
+    if not m:
+        return None
+    if m.group("rel"):
+        return today + timedelta(days=_RELATIVE_DAYS[m.group("rel")])
+    if m.group("month"):
+        mo, dd = _cn_int(m.group("month")), _cn_int(m.group("mday"))
+        if not mo or not dd or not (1 <= mo <= 12):
+            return None
+        return _pick_in_window([_safe_date(today.year, mo, dd),
+                                _safe_date(today.year - 1, mo, dd),
+                                _safe_date(today.year + 1, mo, dd)], today)
+    if m.group("day"):
+        dd = _cn_int(m.group("day"))
+        if not dd:
+            return None
+        this_m = today.replace(day=1)
+        prev_m = (this_m - timedelta(days=1)).replace(day=1)
+        next_m = (this_m + timedelta(days=32)).replace(day=1)
+        return _pick_in_window([_safe_date(this_m.year, this_m.month, dd),
+                                _safe_date(prev_m.year, prev_m.month, dd),
+                                _safe_date(next_m.year, next_m.month, dd)], today)
+    if m.group("wd"):
+        target = 6 if m.group("wd") in "日天" else _WEEKDAY_ZH.index(m.group("wd"))
+        prefix = m.group("wprefix") or ""
+        if prefix:
+            monday = today - timedelta(days=today.weekday())
+            weeks = len(prefix) * (-1 if prefix[0] == "上" else 1)
+            return monday + timedelta(days=7 * weeks + target)
+        return today - timedelta(days=(today.weekday() - target) % 7)
+    return None
+
+
+def _parse_model_date(v) -> Optional[date]:
+    if isinstance(v, datetime):
+        return v.date()
+    if isinstance(v, date):
+        return v
+    s = str(v).strip()
+    for fmt in ("%Y-%m-%d", "%Y/%m/%d", "%Y.%m.%d", "%Y年%m月%d日"):
+        try:
+            return datetime.strptime(s, fmt).date()
+        except ValueError:
+            continue
+    return None
+
+
+# ── prompt ────────────────────────────────────────────────────
+def _today_block(today: date) -> str:
+    lines = [f"今天：{today.isoformat()}（{_weekday_zh(today)}）"]
+    for word, k in (("昨天", -1), ("前天", -2), ("大前天", -3), ("明天", 1), ("后天", 2)):
+        d = today + timedelta(days=k)
+        lines.append(f"{word}：{d.isoformat()}（{_weekday_zh(d)}）")
+    lines.append("「周X / 星期X」指最近过去的那一天（今天就是周X 时指今天）：")
+    for k in range(7):
+        d = today - timedelta(days=k)
+        lines.append(f"  {_weekday_zh(d)} = {d.isoformat()}")
+    lines.append(f"「N 号」「N 月 N 日」按最近的那一次算（{today.month} 月里说「{today.day} 号」就是今天，"
+                 f"说比今天晚一周以上的号数是上个月）。跨年也要算对。")
+    return "\n".join(lines)
+
+
+_DELTA_SKELETON = """{
+  "date": "YYYY-MM-DD 或 null",
+  "breakfast": {"op": "keep|default|skip|replace", "items": [{"name": "…", "grams": 0, "estimated": true}]},
+  "lunch":     {"op": "keep|default|skip|replace", "items": []},
+  "dinner":    {"op": "keep|replace|append", "plan": false, "recipes": ["菜名"],
+                "addon": [], "solo": [],
+                "simple":   [{"name": "生菜", "portions": 1, "extras": [{"name": "酱油", "grams": 5, "estimated": true}], "estimated": false}],
+                "leftover": [{"dish": "鸡", "share": 0.5, "items": [{"name": "鸡肉", "grams": 400, "estimated": true}], "estimated": false}]},
+  "snack":     {"op": "keep|replace|append", "items": []},
+  "fruits":    {"op": "keep|replace", "names": ["苹果"], "g_each": null},
+  "staple":    {"op": "keep|replace|skip", "items": []}
+}"""
+
+_DELTA_PROMPT = """你是家庭饮食记录助手。用户随时用一两句话记录「某一天」饮食的**一部分**，像记账一样一笔一笔记，
+每句话只说变化的部分。请把这句话解析成一条「增量」JSON：只写用户这句话说到的餐段，没提到的一律 op="keep"。
+结果只用于预填一张确认卡，用户会检查后再保存，所以宁可估算并标 estimated=true，也不要留空。
+
+【今天的日期】
+[[TODAY_BLOCK]]
+
+【已知水果名（优先沿用这些写法）】
+[[FRUITS]]
+
+【最近做过的菜（dinner.recipes 与 leftover.dish 尽量用这里的原名）】
+[[RECIPES]]
+
+【库存里的食材叫法（simple.name 与各 item.name 尽量用这里的写法，例如写「干香菇」而不是「香菇」）】
+[[INVENTORY]]
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━
+【规则】
+1. date：这句话记的是哪一天，输出 "YYYY-MM-DD"。按上面的日期表把「昨天 / 前天 / 大前天 / 明天 / 周X / 星期X / N 号 / N 月 N 日」
+   换算成绝对日期；没说日期就填 null（= 今天）。「明天」用于提前记打算吃的，允许。
+2. 六个段：breakfast / lunch / dinner / snack / fruits / staple。**没提到的段 op="keep"**，内容留空，不要猜。
+3. op 词表：
+   - keep    = 这句话没提到这个段
+   - default = 「早饭照常」「午饭跟平时一样」「老样子」→ 只有 breakfast / lunch 用
+   - skip    = 「没吃早饭」「中午没吃」「不吃主食」→ breakfast / lunch / staple 用
+   - replace = 「改成」「其实是」「换成」，以及**直接陈述吃了什么**（「午餐外食牛肉面」「昨晚吃了剩菜」）
+   - append  = 「又吃了」「再加」「还吃了」「另外加了」→ 只有 dinner / snack 用
+4. item = {"name", "grams", "estimated"}：用户说了克数/毫升 → 原样填，estimated=false（1 ml 按 1 g）；
+   只说「一碗 / 一个 / 一袋」→ 按常见份量估克重，estimated=true（一碗面约 500 g，一个包子约 80 g，一个鸡蛋约 55 g，
+   一份盖饭约 450 g，一袋薯片约 50 g，一杯奶茶约 500 g，一块巧克力约 30 g，一小把坚果约 20 g）。name 用中文、去掉数量词。
+5. breakfast / lunch 的 items 是本人吃的东西（每人份）。
+6. dinner（五个格子可以同时出现）：
+   - plan=true：「按规划」「照菜单做了」「做了今天规划的菜」。此时 recipes 可为空。
+   - recipes：做了菜谱库里的菜，按菜名列出，用【最近做过的菜】里的原名。
+   - addon：两人共用的临时加菜（「我们又炒了个青菜」），写整道菜的**总克数**，系统会 ÷2。
+   - solo：外食、外卖、只有我一个人吃的东西，写**每人份**克数。
+   - simple：不值得写菜谱的家常做法——微波一份生菜、拍黄瓜加酱油、水煮蛋、泡面。单位是**份**：
+     「1 份」「一根」「一个」→ portions=1，「半份」→ 0.5；用户说了份数 estimated=false，没说就按 1 份估 estimated=true。
+     额外加的调料 / 配料（酱油、香油、芝麻、蒜末…）放进 extras，按克估（一勺酱油约 5 g，几滴香油约 2 g，一勺醋约 5 g）。
+   - leftover：之前做过的菜剩下来又吃了。dish 是菜名线索（尽量对齐【最近做过的菜】，对不上就用原话里的叫法）；
+     share 是吃掉了整道菜（两人份）的几分之几：「半只鸡」→ 0.5（estimated=false），「2 份剩菜」「吃了点剩菜」没说比例 →
+     每道按 0.25 估（estimated=true）。items 是你按常识估的这部分里主要食材的克数（estimated=true），引擎对不上菜谱时兜底用。
+7. snack：三餐之外的额外进食——零食、加餐、下午茶、夜宵、宵夜，以及「又吃了一袋薯片」这类说法。
+   注意「晚餐又加了一个菜」是 dinner append（进 addon 或 simple），不是 snack。
+8. fruits：提到水果 → op="replace"，names 列名字（沿用已知水果名）；说了每种多少克填 g_each，没说填 null；「没吃水果」→ names=[]。
+9. staple：主食（米饭、面条、馒头）。「不吃主食」「没吃饭」→ skip；「米饭 150 克」→ replace + items；「吃了米饭」→ replace，按一碗约 150 g 估。
+10. 一句话里几个段同时出现是常态：「午餐外食牛肉面，又吃了一袋薯片」= lunch replace + snack append，其余 keep。
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━
+【例子】（这几个例子假设今天是 [[TODAY]]）
+
+原话：昨天晚上吃了 2 份剩菜半只鸡半只鸭，微波了 1 份生菜，拍黄瓜 1 根加酱油
+输出：
+{"date": "[[EX1_DATE]]",
+ "breakfast": {"op": "keep", "items": []}, "lunch": {"op": "keep", "items": []},
+ "dinner": {"op": "replace", "plan": false, "recipes": [], "addon": [], "solo": [],
+            "simple": [{"name": "生菜", "portions": 1, "extras": [], "estimated": false},
+                       {"name": "黄瓜", "portions": 1, "extras": [{"name": "酱油", "grams": 5, "estimated": true}], "estimated": false}],
+            "leftover": [{"dish": "鸡", "share": 0.5, "items": [{"name": "鸡肉", "grams": 400, "estimated": true}], "estimated": false},
+                         {"dish": "鸭", "share": 0.5, "items": [{"name": "鸭肉", "grams": 400, "estimated": true}], "estimated": false}]},
+ "snack": {"op": "keep", "items": []}, "fruits": {"op": "keep", "names": [], "g_each": null}, "staple": {"op": "keep", "items": []}}
+
+原话：午餐外食牛肉面 500 克，又吃了一袋薯片 50 克
+输出：
+{"date": null,
+ "breakfast": {"op": "keep", "items": []},
+ "lunch": {"op": "replace", "items": [{"name": "牛肉面", "grams": 500, "estimated": false}]},
+ "dinner": {"op": "keep", "plan": false, "recipes": [], "addon": [], "solo": [], "simple": [], "leftover": []},
+ "snack": {"op": "append", "items": [{"name": "薯片", "grams": 50, "estimated": false}]},
+ "fruits": {"op": "keep", "names": [], "g_each": null}, "staple": {"op": "keep", "items": []}}
+
+原话：今天没吃早饭，晚餐按规划
+输出：
+{"date": null,
+ "breakfast": {"op": "skip", "items": []}, "lunch": {"op": "keep", "items": []},
+ "dinner": {"op": "replace", "plan": true, "recipes": [], "addon": [], "solo": [], "simple": [], "leftover": []},
+ "snack": {"op": "keep", "items": []}, "fruits": {"op": "keep", "names": [], "g_each": null}, "staple": {"op": "keep", "items": []}}
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━
+【输出 JSON】严格按下面的结构，所有 key 都要出现，不含 markdown 包裹：
+[[SKELETON]]
+
+【用户原话】
+[[RAW]]
+"""
+
+
+def _build_delta_prompt(text: str, today: date, known_fruits, recent_recipe_names, inventory_names) -> str:
+    def _join(lst):
+        return "、".join(str(x) for x in (lst or []) if str(x).strip()) or "（无）"
+    return (_DELTA_PROMPT
+            .replace("[[TODAY_BLOCK]]", _today_block(today))
+            .replace("[[TODAY]]", f"{today.isoformat()}（{_weekday_zh(today)}）")
+            .replace("[[EX1_DATE]]", (today - timedelta(days=1)).isoformat())
+            .replace("[[FRUITS]]", _join(known_fruits))
+            .replace("[[RECIPES]]", _join(recent_recipe_names))
+            .replace("[[INVENTORY]]", _join(inventory_names))
+            .replace("[[SKELETON]]", _DELTA_SKELETON)
+            .replace("[[RAW]]", (text or "").strip()))
+
+
+def parse_day_delta(text: str, *, today: date, known_fruits: Optional[list] = None,
+                    recent_recipe_names: Optional[list] = None,
+                    inventory_names: Optional[list] = None) -> dict:
+    """One Gemini call → a normalised delta (schema in the section comment).
+
+    ``today`` is passed in (not read from the clock) so the date arithmetic in
+    the prompt and in the fallback agree and tests can pin it. Network / JSON
+    errors propagate like ``parse_day_text``.
+    """
+    prompt = _build_delta_prompt(text, today, known_fruits, recent_recipe_names, inventory_names)
+    return normalize_delta(_call_gemini_json(prompt), today=today, text=text)
+
+
+# ── normaliser (pure) ─────────────────────────────────────────
+def _num(v) -> Optional[float]:
+    """Finite float from a number or a numeric-ish string ('50', '50 g'); else None."""
+    if isinstance(v, bool):
+        return None
+    if isinstance(v, (int, float)):
+        f = float(v)
+    elif isinstance(v, str):
+        m = re.match(r"\s*(-?\d+(?:\.\d+)?)", v)
+        if not m:
+            return None
+        f = float(m.group(1))
+    else:
+        return None
+    return None if (math.isnan(f) or math.isinf(f)) else f
+
+
+def normalize_delta(raw: dict, *, today: date, text: Optional[str] = None) -> dict:
+    """Coerce a model answer into the strict delta schema. Pure, no network.
+
+    * missing / null section, missing or unknown ``op`` → ``keep``
+      (unknown op also leaves a ``_warnings`` line — silently ignoring a
+      segment is the 「界面正常、数据已错」 shape)
+    * section filled but ``op`` missing → the section's natural op
+      (replace for meals/fruits/staple, append for dinner/snack) + warning
+    * ``date``: unparseable → try the date words in ``text``; outside
+      [today-60d, today+7d] → None + warning; equal to today → None
+    * item without a positive numeric ``grams`` → dropped + warning;
+      ``estimated`` defaults to True (a missing flag means "not vouched for")
+    * ``simple.portions`` / ``leftover.share`` not positive → 1.0 / 0.25,
+      ``estimated=True``, warning; share > 1 clamped to 1
+    * empty names dropped everywhere
+    """
+    if not isinstance(raw, dict):
+        raise ValueError("模型没有返回 JSON 对象")
+    warnings: list = []
+
+    def _items(lst, where: str) -> list:
+        out = []
+        for it in (lst if isinstance(lst, list) else []):
+            if not isinstance(it, dict):
+                continue
+            name = str(it.get("name") or "").strip()
+            if not name:
+                continue
+            g = _num(it.get("grams"))
+            if g is None or g <= 0:
+                warnings.append(f"{where}：「{name}」没有可用的克数，已忽略")
+                continue
+            out.append({"name": name, "grams": g, "estimated": bool(it.get("estimated", True))})
+        return out
+
+    def _names(lst) -> list:
+        out = []
+        for x in (lst if isinstance(lst, list) else []):
+            s = str(x or "").strip() if not isinstance(x, dict) else str(x.get("name") or "").strip()
+            if s and s not in out:
+                out.append(s)
+        return out
+
+    def _section(key: str) -> dict:
+        sec = raw.get(key)
+        return sec if isinstance(sec, dict) else {}
+
+    def _op(sec: dict, key: str, has_content: bool) -> str:
+        op = sec.get("op")
+        if op is None or str(op).strip() == "":
+            if has_content:
+                inferred = _DELTA_INFERRED_OP[key]
+                warnings.append(f"{_DELTA_ZH[key]}：模型没给 op，按「{_OP_ZH[inferred]}」处理")
+                return inferred
+            return "keep"
+        op = str(op).strip().lower()
+        if op not in _DELTA_OPS[key]:
+            warnings.append(f"{_DELTA_ZH[key]}：不认识的 op「{op}」，按保持处理")
+            return "keep"
+        return op
+
+    # ── breakfast / lunch ──
+    def _meal(key: str) -> dict:
+        sec = _section(key)
+        items = _items(sec.get("items"), _DELTA_ZH[key])
+        op = _op(sec, key, bool(sec.get("items")))
+        if op != "replace":
+            items = []
+        elif not items:
+            warnings.append(f"{_DELTA_ZH[key]}：说了改成什么，但没有一样带克数的食物")
+        return {"op": op, "items": items}
+
+    out: dict = {"date": None, "breakfast": _meal("breakfast"), "lunch": _meal("lunch")}
+
+    # ── dinner ──
+    sec = _section("dinner")
+    simple = []
+    for it in (sec.get("simple") if isinstance(sec.get("simple"), list) else []):
+        if not isinstance(it, dict):
+            continue
+        name = str(it.get("name") or "").strip()
+        if not name:
+            continue
+        est = bool(it.get("estimated", False))
+        p = _num(it.get("portions"))
+        if p is None or p <= 0:
+            warnings.append(f"简单菜「{name}」没有可用的份数，按 1 份估")
+            p, est = 1.0, True
+        simple.append({"name": name, "portions": p,
+                       "extras": _items(it.get("extras"), f"简单菜「{name}」的配料"),
+                       "estimated": est})
+    leftover = []
+    for it in (sec.get("leftover") if isinstance(sec.get("leftover"), list) else []):
+        if not isinstance(it, dict):
+            continue
+        dish = str(it.get("dish") or "").strip()
+        items = _items(it.get("items"), f"剩菜「{dish or '?'}」")
+        if not dish:
+            if not items:
+                continue
+            dish = "剩菜"
+            warnings.append("有一道剩菜没有菜名，记为「剩菜」")
+        est = bool(it.get("estimated", False))
+        s = _num(it.get("share"))
+        if s is None or s <= 0:
+            warnings.append(f"剩菜「{dish}」没有比例，按 ¼ 估")
+            s, est = 0.25, True
+        elif s > 1:
+            warnings.append(f"剩菜「{dish}」比例 {s:g} 超过整道菜，按整道算")
+            s, est = 1.0, True
+        leftover.append({"dish": dish, "share": s, "items": items, "estimated": est})
+    plan = bool(sec.get("plan", False))
+    recipes = _names(sec.get("recipes"))
+    addon = _items(sec.get("addon"), "晚餐加菜")
+    solo = _items(sec.get("solo"), "晚餐外食")
+    has = plan or any(sec.get(k) for k in ("recipes", "addon", "solo", "simple", "leftover"))
+    op = _op(sec, "dinner", bool(has))
+    if op == "keep":
+        plan, recipes, addon, solo, simple, leftover = False, [], [], [], [], []
+    out["dinner"] = {"op": op, "plan": plan, "recipes": recipes, "addon": addon,
+                     "solo": solo, "simple": simple, "leftover": leftover}
+
+    # ── snack ──
+    sec = _section("snack")
+    items = _items(sec.get("items"), "零食")
+    op = _op(sec, "snack", bool(sec.get("items")))
+    out["snack"] = {"op": op, "items": items if op != "keep" else []}
+
+    # ── fruits ──
+    sec = _section("fruits")
+    names = _names(sec.get("names"))
+    g_each = None
+    if sec.get("g_each") not in (None, ""):
+        g_each = _num(sec.get("g_each"))
+        if g_each is None or g_each <= 0:
+            warnings.append(f"水果：每种克数「{sec.get('g_each')}」无效，已忽略")
+            g_each = None
+    op = _op(sec, "fruits", bool(sec.get("names")) or g_each is not None)
+    if op == "keep":
+        names, g_each = [], None
+    out["fruits"] = {"op": op, "names": names, "g_each": g_each}
+
+    # ── staple ──
+    sec = _section("staple")
+    items = _items(sec.get("items"), "主食")
+    op = _op(sec, "staple", bool(sec.get("items")))
+    out["staple"] = {"op": op, "items": items if op == "replace" else []}
+
+    # ── date ──
+    d = None
+    rv = raw.get("date")
+    if rv not in (None, "") and str(rv).strip().lower() not in ("null", "none", "今天"):
+        d = _parse_model_date(rv)
+        if d is None:
+            warnings.append(f"日期「{rv}」看不懂，改按原话里的日期词")
+    if d is None and text:
+        d = _local_date_from_text(text, today)
+    if d is not None:
+        lo, hi = today - timedelta(days=DELTA_PAST_DAYS), today + timedelta(days=DELTA_FUTURE_DAYS)
+        if not (lo <= d <= hi):
+            warnings.append(f"日期 {d.isoformat()} 超出可记录范围（最近 {DELTA_PAST_DAYS} 天到未来 "
+                            f"{DELTA_FUTURE_DAYS} 天），已按今天处理")
+            d = None
+        elif d == today:
+            d = None
+    out["date"] = d.isoformat() if d else None
+    out["_warnings"] = warnings
+    return out
+
+
+# ── confirm-card summary (pure) ───────────────────────────────
+_FRACTIONS = ((0.25, "¼"), (1 / 3, "⅓"), (0.5, "½"), (2 / 3, "⅔"), (0.75, "¾"))
+
+
+def _frac(x: float) -> str:
+    """0.5 → ½, 1 → 1, 1.5 → 1½, 0.4 → 0.4."""
+    whole, rest = int(x), x - int(x)
+    if rest < 0.02:
+        return str(whole)
+    for val, sym in _FRACTIONS:
+        if abs(rest - val) < 0.02:
+            return (str(whole) if whole else "") + sym
+    return f"{x:g}"
+
+
+def _q(flag: bool) -> str:
+    return " ❓" if flag else ""
+
+
+def _delta_items_str(items: list) -> str:
+    if not items:
+        return "（无）"
+    return "、".join(f"{it['name']} {it['grams']:g} g{_q(it.get('estimated'))}" for it in items)
+
+
+def _date_line(d, today: date) -> str:
+    if not d:
+        return f"📅 今天（{today:%m-%d}）"
+    d = d if isinstance(d, date) else date.fromisoformat(str(d))
+    k = (d - today).days
+    rel = {-3: "大前天", -2: "前天", -1: "昨天", 0: "今天", 1: "明天", 2: "后天"}
+    if k in rel:
+        return f"📅 {rel[k]}（{d:%m-%d}）"
+    if -7 < k < 0:
+        return f"📅 {_weekday_zh(d)}（{d:%m-%d}）"
+    return f"📅 {d:%m-%d}（{_weekday_zh(d)}）"
+
+
+def describe_delta(delta: dict, *, today: date) -> list:
+    """Chinese one-liners for the confirm card: a date line, then one line per
+    section that is not ``keep``. Estimated quantities carry ❓."""
+    lines = [_date_line(delta.get("date"), today)]
+
+    for key, emoji in (("breakfast", "🌅"), ("lunch", "☀️")):
+        sec = delta.get(key) or {}
+        op = sec.get("op", "keep")
+        if op == "keep":
+            continue
+        zh = _DELTA_ZH[key]
+        if op == "default":
+            lines.append(f"{emoji} {zh}（照常）")
+        elif op == "skip":
+            lines.append(f"{emoji} {zh}（没吃）")
+        else:
+            lines.append(f"{emoji} {zh}（改成）：{_delta_items_str(sec.get('items') or [])}")
+
+    dn = delta.get("dinner") or {}
+    if dn.get("op", "keep") != "keep":
+        parts = []
+        if dn.get("plan"):
+            parts.append("按规划")
+        if dn.get("recipes"):
+            parts.append("菜谱 " + "、".join(dn["recipes"]))
+        if dn.get("addon"):
+            parts.append("加菜(共用) " + _delta_items_str(dn["addon"]))
+        if dn.get("solo"):
+            parts.append("外食/单份 " + _delta_items_str(dn["solo"]))
+        if dn.get("leftover"):
+            parts.append("剩菜 " + " · ".join(
+                f"{lo['dish']} {_frac(lo['share'])}{_q(lo.get('estimated'))}" for lo in dn["leftover"]))
+        if dn.get("simple"):
+            bits = []
+            for sp in dn["simple"]:
+                s = f"{sp['name']} {_frac(sp['portions'])} 份{_q(sp.get('estimated'))}"
+                if sp.get("extras"):
+                    s += " + " + _delta_items_str(sp["extras"])
+                bits.append(s)
+            parts.append("简单菜 " + " · ".join(bits))
+        lines.append(f"🌙 晚餐（{_OP_ZH[dn['op']]}）：{' · '.join(parts) if parts else '（清空）'}")
+
+    sn = delta.get("snack") or {}
+    if sn.get("op", "keep") != "keep":
+        lines.append(f"🍪 零食（{_OP_ZH[sn['op']]}）：{_delta_items_str(sn.get('items') or [])}")
+
+    fr = delta.get("fruits") or {}
+    if fr.get("op", "keep") != "keep":
+        if fr.get("names"):
+            s = "、".join(fr["names"])
+            if fr.get("g_each"):
+                s += f"，各 {fr['g_each']:g} g"
+            lines.append(f"🍎 水果（改成）：{s}")
+        else:
+            lines.append("🍎 水果（改成）：没吃水果")
+
+    stp = delta.get("staple") or {}
+    op = stp.get("op", "keep")
+    if op == "skip":
+        lines.append("🍚 主食（不吃）")
+    elif op == "replace":
+        lines.append(f"🍚 主食（改成）：{_delta_items_str(stp.get('items') or [])}")
+
+    return lines
