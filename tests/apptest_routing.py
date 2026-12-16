@@ -21,7 +21,7 @@ from streamlit.testing.v1 import AppTest
 from streamlit.util import calc_md5
 
 APP = str(Path(__file__).resolve().parent.parent / "app.py")
-SLUGS = ["tonight", "inventory", "recipes", "wishlist",
+SLUGS = ["tonight", "log", "inventory", "recipes", "wishlist",
          "shopping", "plan", "nutrition", "settings"]
 TIMEOUT = 60
 
@@ -57,7 +57,7 @@ class RenderEveryPage(unittest.TestCase):
                 # them: the brand block itself has more elements when the
                 # gitignored assets/mimi photos are present than when they are not.
                 links = [e for e in at.sidebar if type(e).__name__ == "UnknownElement"]
-                self.assertEqual(len(links), 8)
+                self.assertEqual(len(links), 9)
 
 
 class OldDeepLinkRedirect(unittest.TestCase):

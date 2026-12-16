@@ -14,6 +14,7 @@ import views.plan      as pg_plan
 import views.shopping  as pg_shopping
 import views.wishlist  as pg_wishlist
 import views.tonight   as pg_tonight
+import views.log       as pg_log
 
 # The root logger has no handler under Streamlit (its own loggers don't
 # propagate), so stdlib logging.exception() calls in views/utils would only
@@ -236,6 +237,7 @@ _init_database_once()
 PAGE_SPECS = (
     # (slug, title, icon)
     ("tonight",   "今夜のおすすめ", "🍽️"),
+    ("log",       "记一笔",         "📝"),
     ("inventory", "库存",           "📦"),
     ("recipes",   "菜谱库",         "🍳"),
     ("wishlist",  "食愿之书",       "🌌"),
@@ -356,6 +358,7 @@ def _page_settings() -> None:
 
 _PAGE_FUNCS = {
     "tonight":   pg_tonight.show,
+    "log":       pg_log.show,
     "inventory": pg_inventory.show,
     "recipes":   pg_recipes.show,
     "wishlist":  pg_wishlist.show,

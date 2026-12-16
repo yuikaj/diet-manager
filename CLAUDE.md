@@ -39,7 +39,8 @@ PRD：`diet_system_PRD.md`（实现前读对应 Phase）。**历史决策与踩�
 
 ### 深链与 AI 预填
 - 每页有真实路径 `/<slug>`（`st.navigation`，slug 见 `app.py` `PAGE_SPECS`）；各页自己读 `?log=`/`?wish=`，处理完必须 `st.query_params.pop()`，否则刷新再触发；`/?page=<slug>&…` 旧格式由 app.py 重定向（`st.switch_page` 会清空 query string，其余参数经 `_deeplink_params` 搬运） — §50/§59
-- 「一句话记一天」和「小红书收藏」的解析结果**只预填表单，绝不直接写库** — LLM 猜的值落库是「界面正常、数据已错」的最坏形态 — §52/§53
+- 「一句话记一天」和「小红书收藏」的解析结果**只预填表单，绝不直接写库**；「记一笔」的解析结果**经确认卡才写库** — LLM 猜的值落库是「界面正常、数据已错」的最坏形态 — §52/§53/§63
+- 「记一笔」固定流程 `parse_day_delta → day_from_log → merge_day → compute_fullday → 确认 → deduct_simple → save_daily_log`；简单菜只在确认时扣库存一次（`deducted` 标记）；`save_daily_log` 的 `simple_ings`/`leftovers` **None = 保留库里的、[] = 清空**，整行保存路径不要传 [] — §61/§63
 - 预填 `fd_*` 必须经 `fd_pending_prefill` → rerun → 在 `restore_fd_state()` 之后、控件创建之前写值并同步 `_keep_fd_*` 镜像 — §53
 - 新增 `fd_*` 桶要同步五处：`_FD_KEYS`、`_DAYLOG_FORM_DEFAULTS`、`plan_prefill`、`save_daily_log`、`history.py` 回放+编辑框 — 少一处就是「存了总量、丢了清单」 — §58
 - 往购物清单追加只走 `views.shopping.add_items_to_store()`（casefold 去重 + bump 版本） — §52
@@ -72,17 +73,19 @@ PRD：`diet_system_PRD.md`（实现前读对应 Phase）。**历史决策与踩�
 
 | 路径 | 说明 |
 |------|------|
-| `app.py` | `st.navigation` 多页路由，slug 即路径（`/inventory`、`/nutrition`…）；`_nav_pending`=slug 跨页跳转；`/?page=` 旧深链重定向；设置页 `_page_settings()` 在此（decisions §59） |
+| `app.py` | `st.navigation` 多页路由，slug 即路径（`/log`、`/inventory`、`/nutrition`…）；`_nav_pending`=slug 跨页跳转；`/?page=` 旧深链重定向；设置页 `_page_settings()` 在此（decisions §59） |
 | `db/init_db.py` | SQLite schema 初始化（幂等），含 migration（编号到 **18**，7 空缺，编号与物理顺序不一致，decisions §42a/§57） |
 | `db/recipes.py` | 菜谱/食材 CRUD，含 `condiment_ratio`、`serving_ratio`、`en_name`/`en_desc`/`zh_desc` |
 | `db/inventory.py` | 库存 CRUD，含 `portion_weight_g`、`is_frozen`、`is_perishable`；`set_quantity(…, reason=cook/waste/restock/manual)` 是份数唯一写入口，写 `inventory_log` 流水（decisions §57） |
-| `db/daily_log.py` | 每日记录 CRUD，含 `dinner_staple`、`ingredients_snapshot`、`total_nutrients_json` |
+| `db/daily_log.py` | 每日记录 CRUD，含 `dinner_staple`、`ingredients_snapshot`、`total_nutrients_json`；blob 两桶 `simple_ings`/`leftovers` None 保留 [] 清空（decisions §61） |
 | `utils/cache.py` | `st.cache_data`/`st.cache_resource` 缓存层，包 `get_all_recipes`/`get_all_inventory`/`get_all_ingredients_grouped` 及写操作自动失效（decisions §17/§25） |
 | `utils/nutrition_lookup.py` | 3 层 + 兜底营养查询核心，`calc_nutrition_with_breakdown` 返回含 USDA 链接的明细（decisions §3/§33c） |
 | `utils/recommender.py` | 加权随机推荐器，2-pass + slot 填充（1凉拌+2热菜+1汤）；占锅判定 `wok_minutes()`（decisions §6/§35） |
 | `utils/inventory_state.py` | 库存可用性单一判据（`is_available`/`available_names`/`HIGH_STOCK_PORTIONS`）+ 食材同义词 `canonical()`/`same_ingredient()`，表在 `data/ingredient_aliases.json`，四处共用（decisions §35b/§55） |
 | `scripts/report_ingredient_aliases.py` | 只读：菜谱主料 vs 库存名的匹配报告，列候选别名对，加别名前先跑它（decisions §55） |
-| `utils/day_parser.py` | 一句话记一天：`parse_day_text()` 唯一 Gemini 调用，`plan_prefill()` 纯函数映射到 `fd_*`，含 snack 段（decisions §53/§58） |
+| `utils/day_parser.py` | 整天解析 `parse_day_text()`/`plan_prefill()`（全日营养 tab，§53/§58）+ 增量解析 `parse_day_delta()`/`normalize_delta()`/`describe_delta()`（记一笔，§62）；共用 `_call_gemini_json`，模块唯一联网点 |
+| `utils/day_merge.py` | 一天作为可增量编辑的 dict：`empty_day`/`day_from_log`（daily_logs 行唯一解码器）/`merge_day`/`to_compute_kwargs`/`expand_simple`/`expand_leftovers`；尾部非纯 `stored_extra_buckets`/`deduct_simple`（decisions §61） |
+| `views/log.py` | 「📝 记一笔」`/log`：日期 chip + 一句话 + 确认卡，`?t=` 快捷指令（decisions §63） |
 | `utils/semantic_search.py` | ChromaDB 语义搜索，`paraphrase-multilingual-MiniLM-L12-v2`，持久化于 `./data/chroma` |
 | `utils/nutrition_advisor.py` | Gemini 营养顾问，3次/天限制存于 `user_settings` |
 | `utils/pdf_generator.py` | reportlab PDF 生成，PingFang 中文字体，餐厅菜单风格正面（decisions §7） |
@@ -123,6 +126,8 @@ PRD：`diet_system_PRD.md`（实现前读对应 Phase）。**历史决策与踩�
 | `tests/test_inventory_log.py` | 库存流水：reason 词表、delta 按 DB 旧值、migration 18 幂等（decisions §57） |
 | `tests/test_weekly_summary.py` | 本周小结纯函数：0/1/7 天、连续偏低边界、周一起算（decisions §57） |
 | `tests/test_day_parser.py` | 一句话记一天 normalize/plan_prefill 纯函数，含 snack（decisions §58） |
+| `tests/test_day_delta.py` | 增量解析 normalize/日期兜底/describe，62 个（decisions §62） |
+| `tests/test_day_merge.py` | merge_day 各 op、简单菜/剩菜展开、deducted、save 的 None/[] 规则，42 个（decisions §61） |
 | `tests/test_routing.py` | 路由纯函数 `PAGE_SPECS`/`split_deeplink`，用 ast 抽取不起 Streamlit（decisions §59） |
 | `tests/apptest_routing.py` | AppTest 路由套件，无 `test_` 前缀、读 DB，只在快照副本上手动跑（decisions §59） |
 | `tests/test_except_narrowing.py` | 异常窄化契约：坏值回退、DB 错传播、入库失败点名（decisions §60） |

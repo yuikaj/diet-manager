@@ -751,3 +751,32 @@ expander 是 `<details>`，一搜五个 tab 的匹配块全展开；命中还可
 - 购物清单入库 `add_item` 失败原来 `continue`，条目消失且清单被清空；现在点名「⚠️ 未能新建：X」，其余已写入项不回滚。
 - 测试：`tests/test_except_narrowing.py`（15），全量 175。
 - 顺带发现：`PingFang.ttc` 在 reportlab 下一直注册失败，生产 PDF 实际用的是候选表里的 STHeiti Light，之前静默；现在每次启动日志有一条 WARNING。字体候选顺序未动，列入「已知问题」。
+
+### 61. 「随时记一笔」引擎：一天是可增量编辑的 dict，`merge_day` 套增量（2026-12-15）
+
+「晚上记一整天」要等晚饭吃完才能记，最容易忘和拖；改成像 MyFitnessPal 那样随时记今天/昨天/明天，每句话只说变化的部分。
+- 一天 = `utils/day_merge.py` 的 `empty_day()` dict，键即 `compute_fullday` 关键字；`day_from_log(log)` 是 `daily_logs` 行的**唯一解码器**，`history.py` 的回放和编辑器已改走它。懒创建：第一次往某天写时早午餐 default、晚餐空、主食不吃；没记过的天仍是「没记录」。
+- `merge_day(day, delta, *, recipes_by_name, recent_recipes, plan_rids)` 套 `{op}` 增量：keep / default / skip / replace / append；缺失或未知 op 一律 keep；不改入参，返回值带 `notes`（没匹配到的菜名等），`to_compute_kwargs` 去掉它。
+- 两个新桶**原始存储**在 `dinner_placeholder` blob（无 migration）：**简单菜** `simple_ings=[{name, portions, extras, deducted}]` 按份记，克重取库存同名条目（`canonical()` 折叠）的 `portion_weight_g`，扣库存走 `set_quantity(reason="cook", note="简单菜")` 且只扣一次（`deducted` 标记，§22 同理），库存里没有的不扣并提示；**剩菜** `leftovers=[{dish, share, recipe_id|None, items}]` 按最近 7 天 `last_cooked` 的菜谱两人份 × share，不扣库存（做的那天扣过），匹配不到用模型估的 items 兜底。两者每人份不 ÷2，不进 PDF `dinner_kcal`。
+- `save_daily_log` 的不对称规则：这两个参数 **None = 保留库里的、[] = 清空**；其余参数仍是 None → []。原因：今日规划「确认扣减」、全日营养「保存」、历史「修改这天」三条整行 upsert 路径从未在控件里持有这两桶，白天记的简单菜不能被晚上的保存抹掉。`compute_fullday_silent` 经 `stored_extra_ings(date)` 把它们读回展开，total 才不少算。
+- 已知限制：对已扣过库存的晚餐做 replace 会丢条目但退不回份数；UI 应在确认前说明。
+- 测试 `tests/test_day_merge.py`（42）。
+
+### 62. 增量解析器 `parse_day_delta`：日期 / 餐别 op / 份 vs 克（2026-12-15）
+
+- 解析器分两种：整天 `parse_day_text`（全日营养 tab 仍在用）与增量 `parse_day_delta(text, *, today, known_fruits, recent_recipe_names, inventory_names)`；共用 `_call_gemini_json`（`gemini-flash-lite-latest`、JSON mode、temperature 0.1、无 tools，§54），测试打桩点就是它。
+- op 词表固定六种并按段限制：早午餐 keep/default/skip/replace，晚餐/零食 keep/replace/append，水果 keep/replace，主食 keep/replace/skip。「直接陈述吃了什么」= replace，「又/再/还/另外」才是 append，「照常」= default，「没吃」= skip。
+- 简单菜按**份**不按克（「1 根」「1 个」= 1 份），调料进 extras 按克估；剩菜 share 是整道两人份菜的几分之几（「半只鸡」0.5；「2 份剩菜」没说比例时每道 0.25 并 estimated）；items/extras 的克数只是兜底，恒 estimated。这是「份 vs 克」两套单位并存的来源。
+- 日期：`today` 由调用方传入（不读时钟），prompt 里给星期表和相对日期表，few-shot 日期按 today 动态生成；窗口 [today−60d, today+7d]，null = 今天；超范围改今天并 `_warnings`。模型没给日期时 `normalize_delta(raw, today=, text=)` 用正则兜底（今天/昨天/前天/明天/N 号/N 月 N 日/周X/上周X，中文数字可），「N 号」取窗口内最近的那个月，跨年正确。已知误判「一周三次」会读成周三。
+- `normalize_delta` 不抛错只写 `_warnings`（永远存在）；缺 op 推断（早午餐/水果/主食 replace，晚餐/零食 append）并 warning；克数非法的 item 丢弃并 warning；`simple`/`leftover` 条目带 `estimated`。`describe_delta` 给确认卡出中文行，估算量带 ❓，keep 段不出现。
+- 测试 `tests/test_day_delta.py`（62）；真实 Gemini 三句 few-shot 和四句新话第一轮全对。
+
+### 63. 「📝 记一笔」页 `/log`：解析 → 确认卡 → 扣库存 → 存（2026-12-15）
+
+- 新页 `views/log.py`，slug `log`，侧栏第二位。顶部「昨天 / 今天 / 明天 / 其他」chip，一个输入框，「🧠 解析」；句子里自带的日期优先于 chip。快捷指令 URL：`/log?t=<文字>`（处理完 pop，刷新不重解析）。
+- 固定流程：`parse_day_delta → day_from_log(get_daily_log) → merge_day → compute_fullday(**to_compute_kwargs) → 确认卡 → deduct_simple → save_daily_log`。**确认前绝不写库**，§53 的规则没破：模型只填，人来点。确认卡列 `describe_delta` 行、`notes`、`_warnings`、「记上时会扣库存：…」、这天记上后的合计、不在营养库的名字。
+- 确认时 `save_daily_log(..., simple_ings=new_simple, leftovers=merged["leftovers"])` 显式传列表（不是 None），因为这条路径手里就是完整的两桶。
+- 「按规划」的 rids：当天取 session 的 `plan_rids`，没有则取已发布的 `today_menu`；非当天为空。
+- 页面下半是这天「目前记了」的一览（经 `day_from_log`）和热量/蛋白质条。逐项修改仍走历史 tab 的「修改这天」；改某一餐再说一句「午餐改成…」即可。
+- 踩坑：确认后清空输入框不能在同一轮写 `log_txt`（控件已实例化，§35a），用 `log_clear_txt` 标记在下一轮建控件前清。`get_all_inventory_cached()` 返回按分类分组的 dict，不是列表；`day_merge` 的函数两种都收，给解析器的名字列表要先摊平。
+- 验证：`unittest` 279 全绿；AppTest 在快照库上 21 项（解析→卡→确认→行/blob/库存/流水→第二句追加不重复扣→`?t=`→放弃→报错可见）全过。

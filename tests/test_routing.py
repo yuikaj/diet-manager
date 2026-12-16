@@ -19,7 +19,7 @@ APP = ROOT / "app.py"
 RECIPES = ROOT / "views" / "recipes.py"
 
 _WANTED = {"PAGE_SPECS", "DEFAULT_SLUG", "split_deeplink"}
-EXPECTED_SLUGS = ["tonight", "inventory", "recipes", "wishlist",
+EXPECTED_SLUGS = ["tonight", "log", "inventory", "recipes", "wishlist",
                   "shopping", "plan", "nutrition", "settings"]
 
 
