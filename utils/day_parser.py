@@ -600,7 +600,8 @@ _DELTA_PROMPT = """你是家庭饮食记录助手。用户随时用一两句话�
 4. item = {"name", "grams", "estimated"}：用户说了克数/毫升 → 原样填，estimated=false（1 ml 按 1 g）；
    只说「一碗 / 一个 / 一袋」→ 按常见份量估克重，estimated=true（一碗面约 500 g，一个包子约 80 g，一个鸡蛋约 55 g，
    一份盖饭约 450 g，一袋薯片约 50 g，一杯奶茶约 500 g，一块巧克力约 30 g，一小把坚果约 20 g）。name 用中文、去掉数量词。
-5. breakfast / lunch 的 items 是本人吃的东西（每人份）。
+5. breakfast / lunch 的 items 是本人吃的东西（每人份）。早午餐没有 simple / leftover 格子：中午吃了剩菜或自己随手做的菜，
+   就按 items 写（「中午吃了点剩的红烧肉」→ items=[{"name": "红烧肉", "grams": 150, "estimated": true}]），不要给空 items。
 6. dinner（五个格子可以同时出现）：
    - plan=true：「按规划」「照菜单做了」「做了今天规划的菜」。此时 recipes 可为空。
    - recipes：做了菜谱库里的菜，按菜名列出，用【最近做过的菜】里的原名。
@@ -612,6 +613,8 @@ _DELTA_PROMPT = """你是家庭饮食记录助手。用户随时用一两句话�
    - leftover：之前做过的菜剩下来又吃了。dish 是菜名线索（尽量对齐【最近做过的菜】，对不上就用原话里的叫法）；
      share 是吃掉了整道菜（两人份）的几分之几：「半只鸡」→ 0.5（estimated=false），「2 份剩菜」「吃了点剩菜」没说比例 →
      每道按 0.25 估（estimated=true）。items 是你按常识估的这部分里主要食材的克数（estimated=true），引擎对不上菜谱时兜底用。
+     「剩菜」「剩饭」「剩的」只是说明是剩下来的，**不是菜名**：「2 份剩菜半只鸡半只鸭」= 两道（鸡 0.5、鸭 0.5），
+     不要再加一条 dish="剩菜"；只说「吃了点剩菜」没提具体是什么时才用 dish="剩菜"（share 0.25，estimated=true）。
 7. snack：三餐之外的额外进食——零食、加餐、下午茶、夜宵、宵夜，以及「又吃了一袋薯片」这类说法。
    注意「晚餐又加了一个菜」是 dinner append（进 addon 或 simple），不是 snack。
 8. fruits：提到水果 → op="replace"，names 列名字（沿用已知水果名）；说了每种多少克填 g_each，没说填 null；「没吃水果」→ names=[]。
@@ -770,7 +773,10 @@ def normalize_delta(raw: dict, *, today: date, text: Optional[str] = None) -> di
         if op != "replace":
             items = []
         elif not items:
-            warnings.append(f"{_DELTA_ZH[key]}：说了改成什么，但没有一样带克数的食物")
+            # A replace with nothing in it would record the meal as "custom,
+            # empty" — i.e. eaten nothing — which is never what was said.
+            warnings.append(f"{_DELTA_ZH[key]}：说了吃了什么，但没读出一样带克数的食物，这一餐先不动")
+            op = "keep"
         return {"op": op, "items": items}
 
     out: dict = {"date": None, "breakfast": _meal("breakfast"), "lunch": _meal("lunch")}

@@ -144,10 +144,12 @@ class TestNormalizeItems(unittest.TestCase):
         self.assertEqual(out["snack"]["items"], [_it("瓜子", 30.0)])
         self.assertEqual(out["_warnings"], [])
 
-    def test_replace_meal_with_no_usable_items_keeps_op_and_warns(self):
+    def test_replace_meal_with_no_usable_items_falls_back_to_keep_and_warns(self):
+        # An empty replace would record the meal as "custom, nothing" — eaten
+        # nothing — which is never what was said; leave the meal alone instead.
         out = normalize_delta({"lunch": {"op": "replace", "items": [_it("面", "多")]}}, today=T)
-        self.assertEqual(out["lunch"], {"op": "replace", "items": []})
-        self.assertTrue(any("没有一样带克数" in w for w in out["_warnings"]))
+        self.assertEqual(out["lunch"], {"op": "keep", "items": []})
+        self.assertTrue(any("没读出一样带克数" in w for w in out["_warnings"]))
 
 
 # ── normalize_delta: dinner sub-buckets ────────────────────────
