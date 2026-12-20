@@ -1,4 +1,4 @@
-"""📝 记一笔 — log any day, one sentence at a time (decisions §61–63).
+"""📝 饮食记录 — log any day, one sentence at a time (decisions §61–63).
 
 The 全日营养 console assumes you sit down in the evening and fill in the whole
 day. This page is the other habit: say what just happened — 「午餐外食牛肉面
@@ -83,7 +83,7 @@ def _run_parse(text: str, chip_date: date) -> None:
         )
     except Exception as e:  # Gemini / httpx / JSON: the family is not enumerable
         import logging
-        logging.getLogger(__name__).exception("记一笔解析失败")
+        logging.getLogger(__name__).exception("饮食记录解析失败")
         st.session_state[_ERR] = f"解析失败：{e}"
         return
     # The sentence's own date wins; otherwise the chip the user picked.
@@ -140,7 +140,7 @@ def _missing_block(p: dict) -> None:
                     st.session_state[_AI_ERR] = "模型没有返回任何条目，换个说法再试？"
             except Exception as e:  # Gemini boundary, same as fullday.py; traceback to the log
                 import logging
-                logging.getLogger(__name__).exception("记一笔 AI 补营养失败")
+                logging.getLogger(__name__).exception("饮食记录 AI 补营养失败")
                 st.session_state[_AI_ERR] = f"AI 估算失败：{e}"
         st.rerun()
 
@@ -268,7 +268,7 @@ def _day_so_far(d: date) -> None:
 
 
 def show() -> None:
-    st.title("📝 记一笔")
+    st.title("📝 饮食记录")
     st.caption("随时说一句：吃了什么、哪一餐、哪一天。没提到的餐不动，早午餐默认常规。")
 
     # Day picker first: the sentence may name a day itself and will win.

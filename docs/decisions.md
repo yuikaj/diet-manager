@@ -790,3 +790,4 @@ expander 是 `<details>`，一搜五个 tab 的匹配块全展开；命中还可
 - 确认卡上「不在营养库」的名字旁边直接给「⚡ 用 AI 补这 N 样，再记」：复用 `library._ai_query_nutrition` + `_ai_nutrition_preview("log", "log_ai", after_commit=_recompute_pending)`。入库后 `_recompute_pending()` 只对停着的 merged day 重算 `compute_fullday`（merge 不变，只是查表变了），卡上的合计和缺失列表更新，然后用户再决定记不记。origin 仍判断，防止别的页停着的预览表跑到这页来。
 - UI：日期用 `st.segmented_control`；卡上两个 `st.metric`（kcal / 蛋白质，副标题是占目标的百分比）；「目前记了」用带边框容器。
 - 测试：`tests/apptest_log.py`（4 个流程用例：解析→记上→追加、`?t=` 与放弃、解析失败可见、AI 补后重算再记）。和 `apptest_routing.py` 一样只在快照副本上跑。
+- **改名（2026-12-20 当天）**：「记一笔」改叫「📝 饮食记录」（语音转文字总成「记忆笔」，用户觉得别扭；备选「随手记」「吃了啥」）。只改标题、侧栏和注释，slug `log`、路径 `/` 与 `/log`、所有 key 不变；本文档前面各条沿用旧称。

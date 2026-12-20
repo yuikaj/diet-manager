@@ -1,4 +1,4 @@
-"""AppTest suite for 「📝 记一笔」 (/log) — decisions §63/§64.
+"""AppTest suite for 「📝 饮食记录」 (/log) — decisions §63/§64.
 
 Deliberately NOT named test_*.py: it reads and writes data/diet.db of the
 folder it runs in, so run it only on a snapshot copy of the project:
@@ -23,7 +23,7 @@ TODAY = date.today().isoformat()
 
 
 def _at() -> AppTest:
-    # 记一笔 is the default page, so no _page_hash: calc_md5("log") would select
+    # 饮食记录 is the default page, so no _page_hash: calc_md5("log") would select
     # the /log alias page, which hops to "/" on every run and loses widget
     # interactions along the way (decisions §64).
     return AppTest.from_file(APP, default_timeout=180)
@@ -59,7 +59,7 @@ class LogPageFlow(unittest.TestCase):
                            "leftover": []}}
         at = _at(); at.run()
         self.assertEqual([e.value for e in at.exception], [])
-        self.assertTrue(any("记一笔" in t.value for t in at.title))
+        self.assertTrue(any("饮食记录" in t.value for t in at.title))
 
         with patch("utils.day_parser._call_gemini_json", return_value=raw1):
             at.text_area(key="log_txt").set_value("午餐外食牛肉面 500 克，又吃了一袋薯片 50 克，微波了 1 份" + item)

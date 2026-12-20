@@ -236,7 +236,7 @@ _init_database_once()
 # without starting Streamlit.
 PAGE_SPECS = (
     # (slug, title, icon)
-    ("log",       "记一笔",         "📝"),
+    ("log",       "饮食记录",         "📝"),
     ("tonight",   "今夜のおすすめ", "🍽️"),
     ("inventory", "库存",           "📦"),
     ("recipes",   "菜谱库",         "🍳"),
@@ -383,7 +383,7 @@ PAGES = {
 
 
 def _alias_log() -> None:
-    """``/log`` kept as a path after 记一笔 became the default page (``/``).
+    """``/log`` kept as a path after 饮食记录 became the default page (``/``).
 
     The default page is served at "/" only; a plain ``/log`` would pop
     "Page not found" and run the main page — the shortcut still worked, but
@@ -397,7 +397,7 @@ def _alias_log() -> None:
 
 
 # Routed but not drawn in the sidebar (the sidebar iterates PAGES).
-_ALIAS_PAGES = [st.Page(_alias_log, url_path="log", title="记一笔", icon="📝")]
+_ALIAS_PAGES = [st.Page(_alias_log, url_path="log", title="饮食记录", icon="📝")]
 
 pg = st.navigation(list(PAGES.values()) + _ALIAS_PAGES, position="hidden")
 

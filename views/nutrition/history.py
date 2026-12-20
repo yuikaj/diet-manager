@@ -106,7 +106,7 @@ def _log_meal_sources(log: dict) -> list:
     # simply lack the key, so .get() and nothing else.
     if snack := day["snack_ings"]:
         out.append(("🍪 零食 / 加餐", snack, 1.0))
-    # 「随时记一笔」 buckets: stored raw, expanded here the same way the engine
+    # 「饮食记录」 buckets: stored raw, expanded here the same way the engine
     # does (portion_weight_g × 份; recipe-for-two × share). Both per person.
     if simple := day["simple_ings"]:
         out.append(("🥬 简单菜", expand_simple(simple, get_all_inventory()), 1.0))
@@ -478,14 +478,14 @@ def _day_editor(default_date, logs_by_date: dict) -> None:
             st.caption(f"　⚠️ {lbl}有 {len(dropped)} 行读不出数量，会被忽略："
                        f"`{'` `'.join(dropped)}` —— 格式是 `名称 数量 单位`")
 
-    # 简单菜 / 剩菜 logged through 「随时记一笔」 have no editor here (they are
+    # 简单菜 / 剩菜 logged through 「饮食记录」 have no editor here (they are
     # 份 and shares, not gram lines); they are shown so the day reads whole and
     # passed back untouched on save — dropping them would be the §42g bug.
     stored_day = day_from_log(log)
     if stored_day["simple_ings"] or stored_day["leftovers"]:
         st.caption("　这天还记了：" + describe_extras(stored_day["simple_ings"],
                                                      stored_day["leftovers"])
-                   + "　_(随时记一笔写入，保存时原样保留)_")
+                   + "　_(饮食记录写入，保存时原样保留)_")
 
     st.markdown("**🍚 主食（每人）**")
     stored_staple = json.loads(log.get("dinner_staple") or "[]")

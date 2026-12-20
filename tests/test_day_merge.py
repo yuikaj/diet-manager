@@ -1,4 +1,4 @@
-"""「随时记一笔」引擎层 utils/day_merge.py + the storage rule it depends on.
+"""「饮食记录」引擎层 utils/day_merge.py + the storage rule it depends on.
 
 What is pinned and why:
   * the day dict round-trips through daily_logs (day_from_log ∘ save == id),

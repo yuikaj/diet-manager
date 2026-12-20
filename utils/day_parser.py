@@ -377,7 +377,7 @@ def plan_prefill(parsed: dict, current: dict) -> tuple:
 
 
 # ═════════════════════════════════════════════════════════════════
-# 「随时记一笔」— incremental (delta) parsing
+# 「饮食记录」— incremental (delta) parsing
 # ═════════════════════════════════════════════════════════════════
 #
 # The whole-day parser above describes one day in one go. The delta parser

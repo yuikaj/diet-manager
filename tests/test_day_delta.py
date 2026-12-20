@@ -1,4 +1,4 @@
-"""「随时记一笔」: the pure half of the delta parser in utils/day_parser.py.
+"""「饮食记录」: the pure half of the delta parser in utils/day_parser.py.
 
 normalize_delta() / describe_delta() / the local date-word fallback take model
 JSON in and hand the strict delta schema out; nothing here calls Gemini. The

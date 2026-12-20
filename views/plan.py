@@ -432,7 +432,7 @@ def _save_today_nutrition(rids: list, fd: dict = None) -> str:
             snack_ings=fd.get("snack_ings") or [],
             ingredients_snapshot=fd.get("snapshot") or [],
             # simple_ings / leftovers deliberately NOT passed: None keeps what
-            # 「随时记一笔」 stored for today (fd["total"] already includes them
+            # 「饮食记录」 stored for today (fd["total"] already includes them
             # via compute_fullday_silent). Passing [] here would erase them.
         )
         msg = (" · 营养记录已更新（覆盖今日原有记录）" if had_log

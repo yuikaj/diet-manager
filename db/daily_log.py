@@ -47,7 +47,7 @@ def save_daily_log(
     a day through the editor recomputed it without them and silently subtracted
     their calories.
 
-    simple_ings / leftovers (「随时记一笔」, utils.day_merge) are stored RAW —
+    simple_ings / leftovers (「饮食记录」, utils.day_merge) are stored RAW —
     `{name, portions, extras, deducted}` and `{dish, share, recipe_id, items}`
     — not as expanded ingredients, so a day can be re-expanded against the
     current inventory weights and so `deducted` survives. They follow a

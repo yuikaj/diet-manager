@@ -250,7 +250,7 @@ def compute_fullday_silent() -> dict:
     elif staple_choice == "✏️ 自定义" and staple_custom_txt:
         staple_ings = _parse_placeholder(staple_custom_txt)
 
-    # 简单菜 / 剩菜 logged for today through 「随时记一笔」 live only in the
+    # 简单菜 / 剩菜 logged for today through 「饮食记录」 live only in the
     # stored row (no widget holds them), so they are read back here: every
     # whole-row save that goes through this adapter would otherwise compute a
     # total without them while save_daily_log(None) keeps their entries.
@@ -307,7 +307,7 @@ def compute_fullday(*, bfst_skip=False, bfst_custom_ings=None,
     rule as solo_ings — per person, never halved — but kept apart from dinner
     so that neither the dinner row nor the PDF's dinner figure absorbs it.
 
-    simple_ings / leftover_ings are the 「随时记一笔」 buckets, ALREADY expanded
+    simple_ings / leftover_ings are the 「饮食记录」 buckets, ALREADY expanded
     to per-person ingredients by utils.day_merge (expand_simple /
     expand_leftovers): 简单菜 is portion_weight_g × 份, 剩菜 is a cooked-for-two
     recipe × share. Per person, never halved here — a leftover's share has
