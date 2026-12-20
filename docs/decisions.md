@@ -781,3 +781,12 @@ expander 是 `<details>`，一搜五个 tab 的匹配块全展开；命中还可
 - 踩坑：确认后清空输入框不能在同一轮写 `log_txt`（控件已实例化，§35a），用 `log_clear_txt` 标记在下一轮建控件前清。`get_all_inventory_cached()` 返回按分类分组的 dict，不是列表；`day_merge` 的函数两种都收，给解析器的名字列表要先摊平。
 - 验证：`unittest` 279 全绿；AppTest 在快照库上 21 项（解析→卡→确认→行/blob/库存/流水→第二句追加不重复扣→`?t=`→放弃→报错可见）全过。
 - 上线后真机两处补丁：①「剩菜」「剩的」只是修饰词不是菜名，「2 份剩菜半只鸡」= 一道（鸡 0.5），prompt 已写明；②早午餐没有 simple/leftover 格子，「中午吃了点剩菜」让模型按克估进 items；replace 却没读出任何带克数的食物时 normalize 改 keep 并 warning（原来会记成「自定义、空」= 什么都没吃）。
+
+### 64. 记一笔成为首页；确认卡上就地「⚡ 用 AI 补」再重算（2026-12-20）
+
+- **首页改为 `/` = 记一笔**（`DEFAULT_SLUG="log"`），侧栏也排第一；家人只读的「今夜のおすすめ」挪到 `/tonight`。理由：手机上的习惯是「打开站点、说一句」，多一次点侧栏就是摩擦。快捷指令用 `https://diet.<域名>/?t=<文字>`，旧的 `/log?t=` 也通。
+- **踩坑：默认页仍占着它的 url_path**。默认页只在 `/` 被前端命中，`/log` 会弹「Page not found」再跑主页；但 `st.Page(default=True, url_path="log")` 在服务端仍注册了 pathname `log`，再加一个 url_path="log" 的别名页直接 `StreamlitAPIException: Multiple Pages specified with URL pathname log`（上线 1 分钟即回滚）。正解：默认页 `url_path=""`，别名页 `_alias_log`（url_path="log"，在 `st.navigation` 列表里、不进侧栏）把 query string 存进 `_deeplink_params` 再 `switch_page` 到 `/`。
+- AppTest：默认页不要设 `_page_hash`（`calc_md5("")` 和不设等价）；`calc_md5("log")` 现在选中的是别名页，每次 `run()` 都会再跳一次、丢控件交互，`apptest_log.py` 因此不设 hash。`apptest_routing.py` 的 `_go("log")` 经别名跳转后标题正确，保持不变。
+- 确认卡上「不在营养库」的名字旁边直接给「⚡ 用 AI 补这 N 样，再记」：复用 `library._ai_query_nutrition` + `_ai_nutrition_preview("log", "log_ai", after_commit=_recompute_pending)`。入库后 `_recompute_pending()` 只对停着的 merged day 重算 `compute_fullday`（merge 不变，只是查表变了），卡上的合计和缺失列表更新，然后用户再决定记不记。origin 仍判断，防止别的页停着的预览表跑到这页来。
+- UI：日期用 `st.segmented_control`；卡上两个 `st.metric`（kcal / 蛋白质，副标题是占目标的百分比）；「目前记了」用带边框容器。
+- 测试：`tests/apptest_log.py`（4 个流程用例：解析→记上→追加、`?t=` 与放弃、解析失败可见、AI 补后重算再记）。和 `apptest_routing.py` 一样只在快照副本上跑。

@@ -19,7 +19,7 @@ APP = ROOT / "app.py"
 RECIPES = ROOT / "views" / "recipes.py"
 
 _WANTED = {"PAGE_SPECS", "DEFAULT_SLUG", "split_deeplink"}
-EXPECTED_SLUGS = ["tonight", "log", "inventory", "recipes", "wishlist",
+EXPECTED_SLUGS = ["log", "tonight", "inventory", "recipes", "wishlist",
                   "shopping", "plan", "nutrition", "settings"]
 
 
@@ -63,8 +63,8 @@ class RoutingTableTests(unittest.TestCase):
             self.assertTrue(title.strip(), slug)
             self.assertTrue(icon.strip(), slug)
 
-    def test_default_is_tonight(self):
-        self.assertEqual(self.ns["DEFAULT_SLUG"], "tonight")
+    def test_default_is_log(self):
+        self.assertEqual(self.ns["DEFAULT_SLUG"], "log")
         self.assertIn(self.ns["DEFAULT_SLUG"], self.slugs)
 
 

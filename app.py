@@ -236,8 +236,8 @@ _init_database_once()
 # without starting Streamlit.
 PAGE_SPECS = (
     # (slug, title, icon)
-    ("tonight",   "今夜のおすすめ", "🍽️"),
     ("log",       "记一笔",         "📝"),
+    ("tonight",   "今夜のおすすめ", "🍽️"),
     ("inventory", "库存",           "📦"),
     ("recipes",   "菜谱库",         "🍳"),
     ("wishlist",  "食愿之书",       "🌌"),
@@ -246,7 +246,7 @@ PAGE_SPECS = (
     ("nutrition", "营养分析",       "📊"),
     ("settings",  "设置",           "⚙️"),
 )
-DEFAULT_SLUG = "tonight"
+DEFAULT_SLUG = "log"      # the phone habit: open the site, say a sentence (decisions §64)
 _DEEPLINK_STASH = "_deeplink_params"
 
 
@@ -368,16 +368,38 @@ _PAGE_FUNCS = {
     "settings":  _page_settings,
 }
 
+# The default page is served at "/" and must not also claim its slug as a
+# pathname, or the alias below ("/log" → "/") collides with it.
 PAGES = {
     slug: st.Page(_PAGE_FUNCS[slug], title=title, icon=icon,
-                  url_path=slug, default=(slug == DEFAULT_SLUG))
+                  url_path=("" if slug == DEFAULT_SLUG else slug),
+                  default=(slug == DEFAULT_SLUG))
     for slug, title, icon in PAGE_SPECS
 }
 
 # position="hidden": the built-in nav would sit above the brand block in the
 # sidebar; we draw our own links below it with st.page_link instead. Routing,
 # URLs and history still come from st.navigation.
-pg = st.navigation(list(PAGES.values()), position="hidden")
+
+
+def _alias_log() -> None:
+    """``/log`` kept as a path after 记一笔 became the default page (``/``).
+
+    The default page is served at "/" only; a plain ``/log`` would pop
+    "Page not found" and run the main page — the shortcut still worked, but
+    with a dialog on top. This alias takes the hit instead: stash the query
+    string (st.switch_page clears it) and hop to ``/``.
+    """
+    extras = st.query_params.to_dict()
+    if extras:
+        st.session_state[_DEEPLINK_STASH] = extras
+    st.switch_page(PAGES[DEFAULT_SLUG])
+
+
+# Routed but not drawn in the sidebar (the sidebar iterates PAGES).
+_ALIAS_PAGES = [st.Page(_alias_log, url_path="log", title="记一笔", icon="📝")]
+
+pg = st.navigation(list(PAGES.values()) + _ALIAS_PAGES, position="hidden")
 
 # Programmatic hop requested by another view (e.g. 菜谱库 → 营养分析). Views set
 # the slug and st.rerun(); they must not import app.py.

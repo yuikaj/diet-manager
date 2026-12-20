@@ -73,7 +73,7 @@ PRD：`diet_system_PRD.md`（实现前读对应 Phase）。**历史决策与踩�
 
 | 路径 | 说明 |
 |------|------|
-| `app.py` | `st.navigation` 多页路由，slug 即路径（`/log`、`/inventory`、`/nutrition`…）；`_nav_pending`=slug 跨页跳转；`/?page=` 旧深链重定向；设置页 `_page_settings()` 在此（decisions §59） |
+| `app.py` | `st.navigation` 多页路由，默认页 `log`（`/`），slug 即路径（`/tonight`、`/inventory`、`/nutrition`…）；`_nav_pending`=slug 跨页跳转；`/?page=` 旧深链重定向；设置页 `_page_settings()` 在此（decisions §59） |
 | `db/init_db.py` | SQLite schema 初始化（幂等），含 migration（编号到 **18**，7 空缺，编号与物理顺序不一致，decisions §42a/§57） |
 | `db/recipes.py` | 菜谱/食材 CRUD，含 `condiment_ratio`、`serving_ratio`、`en_name`/`en_desc`/`zh_desc` |
 | `db/inventory.py` | 库存 CRUD，含 `portion_weight_g`、`is_frozen`、`is_perishable`；`set_quantity(…, reason=cook/waste/restock/manual)` 是份数唯一写入口，写 `inventory_log` 流水（decisions §57） |
@@ -85,11 +85,11 @@ PRD：`diet_system_PRD.md`（实现前读对应 Phase）。**历史决策与踩�
 | `scripts/report_ingredient_aliases.py` | 只读：菜谱主料 vs 库存名的匹配报告，列候选别名对，加别名前先跑它（decisions §55） |
 | `utils/day_parser.py` | 整天解析 `parse_day_text()`/`plan_prefill()`（全日营养 tab，§53/§58）+ 增量解析 `parse_day_delta()`/`normalize_delta()`/`describe_delta()`（记一笔，§62）；共用 `_call_gemini_json`，模块唯一联网点 |
 | `utils/day_merge.py` | 一天作为可增量编辑的 dict：`empty_day`/`day_from_log`（daily_logs 行唯一解码器）/`merge_day`/`to_compute_kwargs`/`expand_simple`/`expand_leftovers`；尾部非纯 `stored_extra_buckets`/`deduct_simple`（decisions §61） |
-| `views/log.py` | 「📝 记一笔」`/log`：日期 chip + 一句话 + 确认卡，`?t=` 快捷指令（decisions §63） |
+| `views/log.py` | 「📝 记一笔」**默认首页 `/`**（`/log` 也通）：日期 chip + 一句话 + 确认卡（含「⚡ 用 AI 补」就地补营养再重算），`?t=` 快捷指令（decisions §63/§64） |
 | `utils/semantic_search.py` | ChromaDB 语义搜索，`paraphrase-multilingual-MiniLM-L12-v2`，持久化于 `./data/chroma` |
 | `utils/nutrition_advisor.py` | Gemini 营养顾问，3次/天限制存于 `user_settings` |
 | `utils/pdf_generator.py` | reportlab PDF 生成，PingFang 中文字体，餐厅菜单风格正面（decisions §7） |
-| `views/tonight.py` | 「🍽️ 今夜のおすすめ」只读家人视图（默认首页），读 `views/plan.py` 发布的 `today_menu`（decisions §20） |
+| `views/tonight.py` | 「🍽️ 今夜のおすすめ」只读家人视图（`/tonight`），读 `views/plan.py` 发布的 `today_menu`（decisions §20） |
 | `views/plan.py` | 今日规划 UI：「仅显示可做的菜」过滤（默认开启）、确认扣减后菜单保留、发布与扣减同一按钮、`_save_today_nutrition`（decisions §22/§47） |
 | `views/inventory.py` | 库存 UI，5 分类 tab，购物模式，份数/常备布尔混合模式，顶部 `_quick_find` 搜索并就地添加，「📜 一页展开」把五个分类平铺以便浏览器查找，行内「🗑️ 扔掉」popover 记 `waste` 流水（decisions §8/§45/§57/§59a） |
 | `views/recipes.py` | 菜谱库 UI，含 AI 入库（`_view_ai_onboard`，可先编辑再入库）、语义搜索、CRUD 表单（decisions §11/§48） |
@@ -130,6 +130,7 @@ PRD：`diet_system_PRD.md`（实现前读对应 Phase）。**历史决策与踩�
 | `tests/test_day_merge.py` | merge_day 各 op、简单菜/剩菜展开、deducted、save 的 None/[] 规则，42 个（decisions §61） |
 | `tests/test_routing.py` | 路由纯函数 `PAGE_SPECS`/`split_deeplink`，用 ast 抽取不起 Streamlit（decisions §59） |
 | `tests/apptest_routing.py` | AppTest 路由套件，无 `test_` 前缀、读 DB，只在快照副本上手动跑（decisions §59） |
+| `tests/apptest_log.py` | AppTest 记一笔流程套件（解析→记上→追加、深链、报错、AI 补重算），同样只在快照副本上跑（decisions §64） |
 | `tests/test_except_narrowing.py` | 异常窄化契约：坏值回退、DB 错传播、入库失败点名（decisions §60） |
 
 ---

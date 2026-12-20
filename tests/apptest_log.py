@@ -1,0 +1,172 @@
+"""AppTest suite for 「📝 记一笔」 (/log) — decisions §63/§64.
+
+Deliberately NOT named test_*.py: it reads and writes data/diet.db of the
+folder it runs in, so run it only on a snapshot copy of the project:
+
+    .venv/bin/python -m unittest tests.apptest_log
+
+Gemini is stubbed at utils.day_parser._call_gemini_json (the delta parser)
+and views.log._ai_query_nutrition (the ⚡ AI fill), so nothing goes online.
+"""
+import json
+import sqlite3
+import unittest
+from datetime import date
+from pathlib import Path
+from unittest.mock import patch
+
+from streamlit.testing.v1 import AppTest
+
+APP = str(Path(__file__).resolve().parent.parent / "app.py")
+DB = Path(__file__).resolve().parent.parent / "data" / "diet.db"
+TODAY = date.today().isoformat()
+
+
+def _at() -> AppTest:
+    # 记一笔 is the default page, so no _page_hash: calc_md5("log") would select
+    # the /log alias page, which hops to "/" on every run and loses widget
+    # interactions along the way (decisions §64).
+    return AppTest.from_file(APP, default_timeout=180)
+
+
+def _db():
+    c = sqlite3.connect(str(DB))
+    c.row_factory = sqlite3.Row
+    return c
+
+
+def _btn(at, key):
+    return [b for b in at.button if b.key == key]
+
+
+def _qty_item():
+    with _db() as c:
+        r = c.execute("select name, quantity from inventory where item_type='quantity' "
+                      "and quantity>=2 order by quantity desc limit 1").fetchone()
+    return r["name"], float(r["quantity"])
+
+
+class LogPageFlow(unittest.TestCase):
+    """One sentence → card → 记上 → row/blob/stock/流水; a second sentence appends."""
+
+    def test_1_parse_confirm_append(self):
+        item, qty = _qty_item()
+        raw1 = {"date": None,
+                "lunch": {"op": "replace", "items": [{"name": "牛肉面", "grams": 500, "estimated": False}]},
+                "snack": {"op": "append", "items": [{"name": "薯片", "grams": 50, "estimated": False}]},
+                "dinner": {"op": "append", "plan": False, "recipes": [], "addon": [], "solo": [],
+                           "simple": [{"name": item, "portions": 1.0, "extras": [], "estimated": False}],
+                           "leftover": []}}
+        at = _at(); at.run()
+        self.assertEqual([e.value for e in at.exception], [])
+        self.assertTrue(any("记一笔" in t.value for t in at.title))
+
+        with patch("utils.day_parser._call_gemini_json", return_value=raw1):
+            at.text_area(key="log_txt").set_value("午餐外食牛肉面 500 克，又吃了一袋薯片 50 克，微波了 1 份" + item)
+            at.button(key="log_parse").click().run()
+        self.assertEqual([e.value for e in at.exception], [])
+        self.assertTrue(_btn(at, "log_ok"), "confirm card missing")
+        md = " ".join(m.value for m in at.markdown)
+        self.assertTrue("牛肉面" in md and "薯片" in md and item in md)
+        caps = " ".join(c.value for c in at.caption)
+        self.assertIn("会扣库存", caps)
+
+        with _db() as c:
+            before = c.execute("select count(*) from inventory_log").fetchone()[0]
+        at.button(key="log_ok").click().run()
+        self.assertEqual([e.value for e in at.exception], [])
+        with _db() as c:
+            log = c.execute("select * from daily_logs where date=?", (TODAY,)).fetchone()
+            newq = c.execute("select quantity from inventory where name=?", (item,)).fetchone()[0]
+            after = c.execute("select count(*) from inventory_log").fetchone()[0]
+            last = c.execute("select reason, note, delta from inventory_log "
+                             "order by created_at desc limit 1").fetchone()
+        self.assertIsNotNone(log)
+        lunch = json.loads(log["lunch"]); blob = json.loads(log["dinner_placeholder"])
+        self.assertEqual(lunch["mode"], "custom")
+        self.assertEqual(lunch["custom"][0]["name"], "牛肉面")
+        self.assertEqual([i["name"] for i in blob["snack_ings"]], ["薯片"])
+        self.assertTrue(blob["simple_ings"][0]["deducted"])
+        self.assertGreater(float(log["total_kcal"] or 0), 0)
+        self.assertEqual(float(newq), qty - 1)
+        self.assertEqual(after, before + 1)
+        self.assertEqual((last["reason"], last["note"], last["delta"]), ("cook", "简单菜", -1.0))
+        self.assertTrue(any("已记到" in s.value for s in at.success))
+
+        # second sentence: snack appends, lunch kept, no second deduction
+        raw2 = {"date": None, "snack": {"op": "append",
+                                        "items": [{"name": "坚果", "grams": 20, "estimated": True}]}}
+        with patch("utils.day_parser._call_gemini_json", return_value=raw2):
+            at.text_area(key="log_txt").set_value("饭后吃了一小把坚果")
+            at.button(key="log_parse").click().run()
+        caps = " ".join(c.value for c in at.caption)
+        self.assertNotIn("会扣库存", caps)
+        self.assertIn("已有记录", caps)
+        at.button(key="log_ok").click().run()
+        with _db() as c:
+            log = c.execute("select * from daily_logs where date=?", (TODAY,)).fetchone()
+            q2 = c.execute("select quantity from inventory where name=?", (item,)).fetchone()[0]
+            n2 = c.execute("select count(*) from inventory_log").fetchone()[0]
+        blob = json.loads(log["dinner_placeholder"])
+        self.assertEqual([i["name"] for i in blob["snack_ings"]], ["薯片", "坚果"])
+        self.assertEqual(json.loads(log["lunch"])["custom"][0]["name"], "牛肉面")
+        self.assertTrue(blob["simple_ings"][0]["deducted"])
+        self.assertEqual(float(q2), qty - 1)
+        self.assertEqual(n2, after)
+
+    def test_2_deeplink_and_cancel(self):
+        raw = {"date": None, "snack": {"op": "append",
+                                       "items": [{"name": "坚果", "grams": 20, "estimated": True}]}}
+        at = _at()
+        with patch("utils.day_parser._call_gemini_json", return_value=raw):
+            at.query_params["t"] = "饭后吃了一小把坚果"
+            at.run()
+        self.assertTrue(_btn(at, "log_ok"))
+        self.assertNotIn("t", at.query_params)
+        at.button(key="log_cancel").click().run()
+        self.assertFalse(_btn(at, "log_ok"))
+        self.assertEqual([e.value for e in at.exception], [])
+
+    def test_3_parse_error_is_visible(self):
+        at = _at(); at.run()
+        with patch("utils.day_parser._call_gemini_json", side_effect=RuntimeError("quota")):
+            at.text_area(key="log_txt").set_value("x")
+            at.button(key="log_parse").click().run()
+        self.assertTrue(any("解析失败" in e.value for e in at.error))
+
+    def test_4_ai_fill_on_card_recomputes_before_confirm(self):
+        raw = {"date": None, "snack": {"op": "append",
+                                       "items": [{"name": "测试零食甲", "grams": 100, "estimated": False}]}}
+        at = _at(); at.run()
+        with patch("utils.day_parser._call_gemini_json", return_value=raw):
+            at.text_area(key="log_txt").set_value("又吃了测试零食甲 100 克")
+            at.button(key="log_parse").click().run()
+        p0 = at.session_state["log_pending"]
+        self.assertIn("测试零食甲", p0["res"].get("missing") or [])
+        kcal0 = p0["res"]["total"]["kcal"]
+        self.assertTrue(_btn(at, "log_ai_fill"))
+
+        rows = [{"name": "测试零食甲", "en_name": "test snack", "source_note": "stub",
+                 "confidence": "high", "kcal": 500, "protein": 10, "fat": 20, "carbs": 60,
+                 "fiber": 2, "sodium": 300}]
+        with patch("views.log._ai_query_nutrition", return_value=rows):
+            at.button(key="log_ai_fill").click().run()
+        self.assertTrue(_btn(at, "log_ai_commit"), [b.key for b in at.button])
+        at.button(key="log_ai_commit").click().run()
+        self.assertEqual([e.value for e in at.exception], [])
+        p1 = at.session_state["log_pending"]
+        self.assertNotIn("测试零食甲", p1["res"].get("missing") or [])
+        self.assertGreater(p1["res"]["total"]["kcal"], kcal0 + 400)
+        self.assertTrue(any("已入库" in s.value for s in at.success))
+        self.assertTrue(_btn(at, "log_ok"), "card should still be there to confirm")
+        at.button(key="log_ok").click().run()
+        with _db() as c:
+            log = c.execute("select total_kcal, dinner_placeholder from daily_logs where date=?",
+                            (TODAY,)).fetchone()
+        blob = json.loads(log["dinner_placeholder"])
+        self.assertTrue(any(i["name"] == "测试零食甲" for i in blob["snack_ings"]))
+        self.assertGreater(float(log["total_kcal"]), kcal0 + 400)
+
+
+if __name__ == "__main__":
+    unittest.main()

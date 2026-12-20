@@ -28,6 +28,7 @@ from views.nutrition import (
 )
 from views.nutrition.engine import _dri
 from views.nutrition.calc import _bar
+from views.nutrition.library import _ai_nutrition_preview, _ai_query_nutrition
 
 _TXT     = "log_txt"          # the sentence box
 _PENDING = "log_pending"      # parsed + merged, waiting for the confirm button
@@ -38,6 +39,7 @@ _DATE    = "log_date_pick"
 _CLEAR   = "log_clear_txt"    # set by confirm; honoured before the text_area is built
 
 _DATE_CHIPS = ("昨天", "今天", "明天", "其他")
+_AI_ERR  = "log_ai_err"       # ⚡ 用 AI 补 failure, shown next run
 
 
 def _chip_date(pick: str, other) -> date:
@@ -98,6 +100,51 @@ def _run_parse(text: str, chip_date: date) -> None:
     }
 
 
+def _recompute_pending() -> None:
+    """After 「⚡ 用 AI 补」 wrote new rows to the nutrition cache, price the
+    parked day again so the card's total and missing list reflect them. The
+    merged day itself is unchanged — only the lookups behind it are."""
+    p = st.session_state.get(_PENDING)
+    if not p:
+        return
+    p["res"] = compute_fullday(**to_compute_kwargs(
+        p["merged"], inventory=get_all_inventory_cached(),
+        recipe_ings_for_two_fn=recipe_ings_for_two))
+    st.session_state[_PENDING] = p
+
+
+def _missing_block(p: dict) -> None:
+    """The 「不在营养库」 part of the card: name them, offer the same ⚡ AI fill
+    the 全日营养 tab has, and recompute before the user decides to 记上."""
+    if msg := st.session_state.pop("ai_nutr_done_msg", None):
+        st.success(msg + "，合计已重算 👇")
+    miss = p["res"].get("missing") or []
+    if not miss:
+        return
+    st.warning(f"⚠️ 这 {len(miss)} 样不在营养库，上面的合计把它们**按 0 计**了：**{'、'.join(miss)}**")
+    if err := st.session_state.get(_AI_ERR):
+        st.error(err)
+    # origin "log": st.tabs is not involved here, but the preview still keys
+    # on origin so a table parked by another page never shows up on this one.
+    if _ai_nutrition_preview("log", "log_ai", after_commit=_recompute_pending):
+        return
+    if st.button(f"⚡ 用 AI 补这 {len(miss)} 样，再记", key="log_ai_fill", width="stretch"):
+        st.session_state.pop(_AI_ERR, None)
+        with st.spinner("Gemini 正在估算…（约 5-15 秒）"):
+            try:
+                parsed = _ai_query_nutrition("、".join(miss), names_mode=True)
+                if parsed:
+                    st.session_state["ai_nutr_parsed"] = parsed
+                    st.session_state["ai_nutr_origin"] = "log"
+                else:
+                    st.session_state[_AI_ERR] = "模型没有返回任何条目，换个说法再试？"
+            except Exception as e:  # Gemini boundary, same as fullday.py; traceback to the log
+                import logging
+                logging.getLogger(__name__).exception("记一笔 AI 补营养失败")
+                st.session_state[_AI_ERR] = f"AI 估算失败：{e}"
+        st.rerun()
+
+
 def _confirm(p: dict) -> None:
     """The one write: stock first (flags `deducted`), then the row."""
     merged, res, iso = p["merged"], p["res"], p["date"]
@@ -141,33 +188,38 @@ def _handle_query_param(chip_date: date) -> bool:
 
 def _confirm_card(p: dict) -> None:
     today = date.today()
+    lines = describe_delta(p["delta"], today=today)
     with st.container(border=True):
-        st.markdown("**看一眼，对就记上**")
-        for line in describe_delta(p["delta"], today=today):
-            st.markdown(line)
-        for n in p["merged"].get("notes") or []:
-            st.caption(f"ℹ️ {n}")
-        for w in p["delta"].get("_warnings") or []:
-            st.caption(f"⚠️ {w}")
-        if any("❓" in l for l in describe_delta(p["delta"], today=today)):
-            st.caption("❓ = 模型估的量；不准就改一下原话再解析")
+        st.markdown("#### 👀 看一眼，对就记上")
+        st.markdown("  \n".join(lines))
+        notes = [f"ℹ️ {n}" for n in p["merged"].get("notes") or []]
+        notes += [f"⚠️ {w}" for w in p["delta"].get("_warnings") or []]
+        if any("❓" in l for l in lines):
+            notes.append("❓ = 模型估的量；不准就改一下原话再解析")
         owed = [s for s in p["merged"]["simple_ings"] if not s.get("deducted")]
         if owed:
-            st.caption("📦 记上时会扣库存：" + " · ".join(
+            notes.append("📦 记上时会扣库存：" + " · ".join(
                 f"{s['name']} {float(s.get('portions') or 0):g} 份" for s in owed))
         if p["existed"]:
-            st.caption("这天已有记录，只改上面提到的部分。")
+            notes.append("📅 这天已有记录，只改上面提到的部分")
+        if notes:
+            st.caption("  \n".join(notes))
+
         t = p["res"]["total"]
-        st.markdown(f"记上后这天合计：**{t.get('kcal', 0):.0f} kcal** · "
-                    f"蛋白质 **{t.get('protein', 0):.0f} g**")
-        if miss := p["res"].get("missing"):
-            st.caption("⚠️ 不在营养库、会按 0 计：" + "、".join(miss))
-        c1, c2 = st.columns(2)
+        m1, m2 = st.columns(2)
+        m1.metric("记上后这天", f"{t.get('kcal', 0):.0f} kcal",
+                  f"{t.get('kcal', 0) / max(get_kcal_target(), 1):.0%} 目标", delta_color="off")
+        m2.metric("蛋白质", f"{t.get('protein', 0):.0f} g",
+                  f"{t.get('protein', 0) / max(_dri().get('protein', 0), 1):.0%} 目标", delta_color="off")
+        _missing_block(p)
+
+        c1, c2 = st.columns([2, 1])
         if c1.button("✅ 记上", type="primary", width="stretch", key="log_ok"):
             _confirm(p)
             st.rerun()
         if c2.button("✖️ 放弃", width="stretch", key="log_cancel"):
-            st.session_state.pop(_PENDING, None)
+            for k in (_PENDING, "ai_nutr_parsed", "ai_nutr_origin", _AI_ERR):
+                st.session_state.pop(k, None)
             st.rerun()
 
 
@@ -183,9 +235,10 @@ def _day_so_far(d: date) -> None:
     """What the chosen day holds right now, so you see what a sentence adds to."""
     iso = d.isoformat()
     log = get_daily_log(iso)
-    st.markdown(f"**📅 {iso} 目前记了**")
+    box = st.container(border=True)
+    box.markdown(f"#### 📅 {iso} 目前记了")
     if not log:
-        st.caption("这天还没有记录。说一句就会以「早午餐常规」为底建起来。")
+        box.caption("这天还没有记录。说一句就会以「早午餐常规」为底建起来。")
         return
     day = day_from_log(log)
     recipes = {r["id"]: r["name"] for r in get_all_recipes_cached()}
@@ -206,19 +259,21 @@ def _day_so_far(d: date) -> None:
     if day["snack_ings"]:
         lines.append("🍪 零食：" + "、".join(
             f"{i.get('name')} {float(i.get('amount') or 0):g} g" for i in day["snack_ings"]))
-    for l in lines:
-        st.markdown(l)
+    box.markdown("  \n".join(lines))
     kcal, prot = float(log.get("total_kcal") or 0), float(log.get("total_protein") or 0)
-    _bar("热量", kcal, get_kcal_target(), "kcal")
-    _bar("蛋白质", prot, _dri().get("protein", 0), "g")
-    st.caption("要改某一餐，再说一句「午餐改成…」；逐项修改走「营养分析 → 历史记录 → 修改这天」。")
+    with box:
+        _bar("热量", kcal, get_kcal_target(), "kcal")
+        _bar("蛋白质", prot, _dri().get("protein", 0), "g")
+    box.caption("要改某一餐，再说一句「午餐改成…」；逐项修改走「营养分析 → 历史记录 → 修改这天」。")
 
 
 def show() -> None:
     st.title("📝 记一笔")
     st.caption("随时说一句：吃了什么、哪一餐、哪一天。没提到的餐不动，早午餐默认常规。")
 
-    # Date chips first: the sentence may name a day itself and will win.
+    # Day picker first: the sentence may name a day itself and will win.
+    # st.radio, not st.segmented_control: AppTest 1.50 mis-handles the latter's
+    # single-select value (iterates the string), and radio reads fine on a phone.
     pick = st.radio("哪天", _DATE_CHIPS, index=1, horizontal=True, key=_DATE,
                     label_visibility="collapsed")
     other = None

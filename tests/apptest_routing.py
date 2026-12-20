@@ -10,7 +10,7 @@ snapshot, never on the production checkout:
 How pages are selected: AppTest.switch_page() only accepts script *files*,
 and our pages are callables, so we set the private `_page_hash` to
 calc_md5(<url_path>) — exactly what st.Page computes for its _script_hash —
-before run(). The default page's hash is still calc_md5("tonight") even
+before run(). The default page's hash is still calc_md5("log") even
 though it is served at "/".
 """
 import unittest
@@ -21,7 +21,7 @@ from streamlit.testing.v1 import AppTest
 from streamlit.util import calc_md5
 
 APP = str(Path(__file__).resolve().parent.parent / "app.py")
-SLUGS = ["tonight", "log", "inventory", "recipes", "wishlist",
+SLUGS = ["log", "tonight", "inventory", "recipes", "wishlist",
          "shopping", "plan", "nutrition", "settings"]
 TIMEOUT = 60
 
