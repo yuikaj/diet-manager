@@ -190,7 +190,7 @@ def _confirm_card(p: dict) -> None:
     today = date.today()
     lines = describe_delta(p["delta"], today=today)
     with st.container(border=True):
-        st.markdown("#### 👀 看一眼，对就记上")
+        st.markdown("#### 看一眼，对就记上")
         st.markdown("  \n".join(lines))
         notes = [f"ℹ️ {n}" for n in p["merged"].get("notes") or []]
         notes += [f"⚠️ {w}" for w in p["delta"].get("_warnings") or []]
@@ -238,7 +238,7 @@ def _day_so_far(d: date) -> None:
     box = st.container(border=True)
     box.markdown(f"#### 📅 {iso} 目前记了")
     if not log:
-        box.caption("这天还没有记录。说一句就会以「早午餐常规」为底建起来。")
+        box.caption("这天还没有记录。写一条就会以「早午餐常规」为底建起来。")
         return
     day = day_from_log(log)
     recipes = {r["id"]: r["name"] for r in get_all_recipes_cached()}
@@ -264,7 +264,7 @@ def _day_so_far(d: date) -> None:
     with box:
         _bar("热量", kcal, get_kcal_target(), "kcal")
         _bar("蛋白质", prot, _dri().get("protein", 0), "g")
-    box.caption("要改某一餐，再说一句「午餐改成…」；逐项修改走「营养分析 → 历史记录 → 修改这天」。")
+    box.caption("要改某一餐，再写一条「午餐改成…」；逐项修改走「营养分析 → 历史记录 → 修改这天」。")
 
 
 # Home-page tiles: (slug in app.py PAGES, label). The sidebar is collapsed on a
@@ -290,7 +290,7 @@ def _home_tiles() -> None:
 def show() -> None:
     st.title("📝 饮食记录")
     _home_tiles()
-    st.caption("随时说一句：吃了什么、哪一餐、哪一天。没提到的餐不动，早午餐默认常规。")
+    st.caption("写下吃了什么、哪一餐、哪一天。没提到的餐不动，早午餐默认常规。")
 
     # Day picker first: the sentence may name a day itself and will win.
     # st.radio, not st.segmented_control: AppTest 1.50 mis-handles the latter's
@@ -313,10 +313,10 @@ def show() -> None:
     if err := st.session_state.get(_ERR):
         st.error(err)
 
-    txt = st.text_area("说一句", key=_TXT, height=90,
+    txt = st.text_area("记录", key=_TXT, height=90,
                        placeholder="午餐外食牛肉面 500 克，又吃了一袋薯片 50 克\n"
                                    "昨晚吃了 2 份剩菜半只鸡，微波了 1 份生菜，拍黄瓜 1 根加酱油")
-    if st.button("🧠 解析", type="primary", width="stretch", key="log_parse"):
+    if st.button("解析", type="primary", width="stretch", key="log_parse"):
         if txt.strip():
             _run_parse(txt, chip_date)
             st.rerun()
