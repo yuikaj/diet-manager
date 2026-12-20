@@ -11,6 +11,11 @@ Edits the installed Streamlit package, so re-run after every
     .venv/bin/python scripts/patch_streamlit_static.py
 
 Idempotent; keeps the original favicon as favicon.streamlit.png.
+
+The icon is served under its OWN name (mimi-icon.png), not as favicon.png:
+Streamlit's static handler sends ``Cache-Control: public, immutable,
+max-age=31536000`` for every static file, so a phone that ever loaded the old
+Streamlit logo at /favicon.png keeps it for a year. A new URL misses that cache.
 """
 import re
 import shutil
@@ -24,8 +29,9 @@ ICON = ROOT / "assets" / "mimi" / "favicon.png"       # 256×256, gitignored
 STATIC = Path(streamlit.__file__).parent / "static"
 MARK = "<!-- mimi-icon -->"
 TITLE = "喵喵亭"
-LINKS = (f'{MARK}<link rel="icon" type="image/png" sizes="256x256" href="./favicon.png" />'
-         f'<link rel="apple-touch-icon" sizes="256x256" href="./favicon.png" />'
+ICON_NAME = "mimi-icon.png"
+LINKS = (f'{MARK}<link rel="icon" type="image/png" sizes="256x256" href="./{ICON_NAME}" />'
+         f'<link rel="apple-touch-icon" sizes="256x256" href="./{ICON_NAME}" />'
          f'<meta name="apple-mobile-web-app-title" content="{TITLE}" />')
 
 
@@ -39,17 +45,21 @@ def main() -> int:
     if not keep.exists():
         shutil.copy2(fav, keep)
     shutil.copy2(ICON, fav)
+    shutil.copy2(ICON, STATIC / ICON_NAME)
 
     html = index.read_text(encoding="utf-8")
-    if MARK not in html:
-        html, n = re.subn(r'(<link rel="shortcut icon" href="\./favicon\.png" />)',
-                          r"\1" + LINKS, html, count=1)
-        if n != 1:
-            print("shortcut-icon link not found; Streamlit layout changed?", file=sys.stderr)
-            return 1
+    # Replace Streamlit's shortcut-icon link, plus any block a previous run of
+    # this script put after it, with the current block (so re-runs can change it).
+    pat = (r'<link rel="shortcut icon" href="\./[^"]+" />'
+           r'(?:' + re.escape(MARK) + r'.*?apple-mobile-web-app-title" content="[^"]*" />)?')
+    html, n = re.subn(pat, f'<link rel="shortcut icon" href="./{ICON_NAME}" />' + LINKS,
+                      html, count=1, flags=re.S)
+    if n != 1:
+        print("shortcut-icon link not found; Streamlit layout changed?", file=sys.stderr)
+        return 1
     html = html.replace("<title>Streamlit</title>", f"<title>{TITLE}</title>")
     index.write_text(html, encoding="utf-8")
-    print(f"patched {index}\nicon    {fav} ({fav.stat().st_size} bytes)")
+    print(f"patched {index}\nicon    {STATIC / ICON_NAME} ({ICON.stat().st_size} bytes)")
     return 0
 
 
