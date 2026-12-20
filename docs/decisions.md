@@ -799,3 +799,4 @@ expander 是 `<details>`，一搜五个 tab 的匹配块全展开；命中还可
 - 现象：手机 Chrome 的标签页缩略图 / 历史 / 加到主屏幕显示一个字母 N。那是 Chrome 的占位 monogram，取主域名 `nyannyantei.us` 的首字母。
 - 原因：`st.set_page_config(page_icon=…)` 是前端连上 websocket 之后用 JS 换的；首次 HTML 里写死的是 Streamlit 自带 `./favicon.png` 与 `<title>Streamlit</title>`。移动端这些界面只认首次 HTML 声明的、足够大的图标，于是退回字母。
 - 修法：`scripts/patch_streamlit_static.py` 直接改 `.venv` 里 Streamlit 的 `static/favicon.png`（换成 `assets/mimi/favicon.png`，256×256，原图留作 `favicon.streamlit.png`）和 `static/index.html`（加 `icon`/`apple-touch-icon`/`apple-mobile-web-app-title`，title 改喵喵亭；幂等，标记 `<!-- mimi-icon -->`）。**升级 Streamlit 后要重跑**。手机端 Chrome 图标缓存很顽固，可能要清该站点数据或重新加主屏幕。
+- **iPhone 加主屏幕仍是「喵」字（同日）**：页面标题对了、图标还是字母，说明图标那次请求没带 Access 的 cookie（系统另开的请求），拿到的是登录页。处理：Cloudflare Access 新建应用「diet icon bypass」，目标 `diet.nyannyantei.us/mimi-icon.png`，策略「mimi-icon public」= Bypass / Everyone。只公开这一张图；`curl -I` 验证图标 200 image/png、首页仍 302 到登录。以后换图标名字要同步改这个应用的路径。
