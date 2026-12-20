@@ -267,8 +267,29 @@ def _day_so_far(d: date) -> None:
     box.caption("要改某一餐，再说一句「午餐改成…」；逐项修改走「营养分析 → 历史记录 → 修改这天」。")
 
 
+# Home-page tiles: (slug in app.py PAGES, label). The sidebar is collapsed on a
+# phone, so the other pages people actually open get a big button up top.
+_TILES = (("inventory", "📦 库存"), ("recipes", "🍳 菜谱库"),
+          ("tonight", "🍽️ 今晚吃啥"), ("nutrition", "📊 营养分析"))
+_TILE_CSS = """<style>
+.st-key-home_tiles button{min-height:4.2rem;font-size:1.15rem;font-weight:600;}
+/* phone: a 2×2 grid instead of 3+1 wrapping */
+@media (max-width: 640px){.st-key-home_tiles > .stElementContainer{flex:1 1 42%;}}
+</style>"""
+
+
+def _home_tiles() -> None:
+    st.markdown(_TILE_CSS, unsafe_allow_html=True)
+    with st.container(horizontal=True, horizontal_alignment="distribute", key="home_tiles"):
+        for slug, label in _TILES:
+            if st.button(label, key=f"tile_{slug}", width="stretch"):
+                st.session_state["_nav_pending"] = slug   # app.py switches page
+                st.rerun()
+
+
 def show() -> None:
     st.title("📝 饮食记录")
+    _home_tiles()
     st.caption("随时说一句：吃了什么、哪一餐、哪一天。没提到的餐不动，早午餐默认常规。")
 
     # Day picker first: the sentence may name a day itself and will win.

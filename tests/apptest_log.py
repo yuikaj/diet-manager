@@ -127,6 +127,13 @@ class LogPageFlow(unittest.TestCase):
         self.assertFalse(_btn(at, "log_ok"))
         self.assertEqual([e.value for e in at.exception], [])
 
+    def test_5_home_tile_hops_to_inventory(self):
+        at = _at(); at.run()
+        self.assertEqual(len(_btn(at, "tile_inventory")), 1)
+        at.button(key="tile_inventory").click().run()
+        self.assertEqual([e.value for e in at.exception], [])
+        self.assertTrue(any("库存" in t.value for t in at.title), [t.value for t in at.title])
+
     def test_3_parse_error_is_visible(self):
         at = _at(); at.run()
         with patch("utils.day_parser._call_gemini_json", side_effect=RuntimeError("quota")):

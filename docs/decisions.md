@@ -791,3 +791,4 @@ expander 是 `<details>`，一搜五个 tab 的匹配块全展开；命中还可
 - UI：日期用 `st.segmented_control`；卡上两个 `st.metric`（kcal / 蛋白质，副标题是占目标的百分比）；「目前记了」用带边框容器。
 - 测试：`tests/apptest_log.py`（4 个流程用例：解析→记上→追加、`?t=` 与放弃、解析失败可见、AI 补后重算再记）。和 `apptest_routing.py` 一样只在快照副本上跑。
 - **改名（2026-12-20 当天）**：「记一笔」改叫「📝 饮食记录」（语音转文字总成「记忆笔」，用户觉得别扭；备选「随手记」「吃了啥」）。只改标题、侧栏和注释，slug `log`、路径 `/` 与 `/log`、所有 key 不变；本文档前面各条沿用旧称。
+- **首页顶部大按钮（同日）**：手机上侧栏是收起的，去库存/菜谱库要先点汉堡菜单。首页标题下加一排 `st.button`（📦 库存 / 🍳 菜谱库 / 🍽️ 今晚吃啥 / 📊 营养分析），点了写 `_nav_pending` 由 app.py `switch_page`；容器 `key="home_tiles"` 用 `.st-key-home_tiles` 注 CSS 放大，`max-width:640px` 时每个 `flex:1 1 42%` 排成 2×2。没用 `st.tabs` 装整页：tab 每轮全渲染、重页面拖慢「说一句」，也没有自己的 URL。`apptest_log.py` 加了 tile 跳转用例。

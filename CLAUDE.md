@@ -85,7 +85,7 @@ PRD：`diet_system_PRD.md`（实现前读对应 Phase）。**历史决策与踩�
 | `scripts/report_ingredient_aliases.py` | 只读：菜谱主料 vs 库存名的匹配报告，列候选别名对，加别名前先跑它（decisions §55） |
 | `utils/day_parser.py` | 整天解析 `parse_day_text()`/`plan_prefill()`（全日营养 tab，§53/§58）+ 增量解析 `parse_day_delta()`/`normalize_delta()`/`describe_delta()`（饮食记录，§62）；共用 `_call_gemini_json`，模块唯一联网点 |
 | `utils/day_merge.py` | 一天作为可增量编辑的 dict：`empty_day`/`day_from_log`（daily_logs 行唯一解码器）/`merge_day`/`to_compute_kwargs`/`expand_simple`/`expand_leftovers`；尾部非纯 `stored_extra_buckets`/`deduct_simple`（decisions §61） |
-| `views/log.py` | 「📝 饮食记录」**默认首页 `/`**（`/log` 也通）：日期 chip + 一句话 + 确认卡（含「⚡ 用 AI 补」就地补营养再重算），`?t=` 快捷指令（decisions §63/§64） |
+| `views/log.py` | 「📝 饮食记录」**默认首页 `/`**（`/log` 也通）：顶部 4 个大按钮入口（`_TILES`，经 `_nav_pending` 跳页）、日期 chip + 一句话 + 确认卡（含「⚡ 用 AI 补」就地补营养再重算），`?t=` 快捷指令（decisions §63/§64） |
 | `utils/semantic_search.py` | ChromaDB 语义搜索，`paraphrase-multilingual-MiniLM-L12-v2`，持久化于 `./data/chroma` |
 | `utils/nutrition_advisor.py` | Gemini 营养顾问，3次/天限制存于 `user_settings` |
 | `utils/pdf_generator.py` | reportlab PDF 生成，PingFang 中文字体，餐厅菜单风格正面（decisions §7） |
