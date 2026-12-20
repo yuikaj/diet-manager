@@ -270,7 +270,7 @@ def _day_so_far(d: date) -> None:
 # Home-page tiles: (slug in app.py PAGES, label). The sidebar is collapsed on a
 # phone, so the other pages people actually open get a big button up top.
 _TILES = (("inventory", "📦 库存"), ("recipes", "🍳 菜谱库"),
-          ("tonight", "🍽️ 今晚吃啥"), ("nutrition", "📊 营养分析"))
+          ("plan", "📅 今日规划"), ("nutrition", "📊 营养分析"))
 _TILE_CSS = """<style>
 .st-key-home_tiles button{min-height:4.2rem;font-size:1.15rem;font-weight:600;}
 /* phone: a 2×2 grid instead of 3+1 wrapping */
