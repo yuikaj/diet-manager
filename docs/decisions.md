@@ -793,3 +793,9 @@ expander 是 `<details>`，一搜五个 tab 的匹配块全展开；命中还可
 - **改名（2026-12-20 当天）**：「记一笔」改叫「📝 饮食记录」（语音转文字总成「记忆笔」，用户觉得别扭；备选「随手记」「吃了啥」）。只改标题、侧栏和注释，slug `log`、路径 `/` 与 `/log`、所有 key 不变；本文档前面各条沿用旧称。
 - **首页顶部大按钮（同日）**：手机上侧栏是收起的，去库存/菜谱库要先点汉堡菜单。首页标题下加一排 `st.button`（📦 库存 / 🍳 菜谱库 / 📅 今日规划 / 📊 营养分析），点了写 `_nav_pending` 由 app.py `switch_page`；容器 `key="home_tiles"` 用 `.st-key-home_tiles` 注 CSS 放大，`max-width:640px` 时每个 `flex:1 1 42%` 排成 2×2。没用 `st.tabs` 装整页：tab 每轮全渲染、重页面拖慢「说一句」，也没有自己的 URL。`apptest_log.py` 加了 tile 跳转用例。
 - 上线后把第三个按钮从「今晚吃啥」换成「📅 今日规划」：自己每天真正打开的是今日规划，今夜のおすすめ是给家人看的，侧栏里照样能进；仍保持 4 个，手机 2×2 正好。
+
+### 65. 手机 Chrome 显示「N」而不是喵喵头像（2026-12-20）
+
+- 现象：手机 Chrome 的标签页缩略图 / 历史 / 加到主屏幕显示一个字母 N。那是 Chrome 的占位 monogram，取主域名 `nyannyantei.us` 的首字母。
+- 原因：`st.set_page_config(page_icon=…)` 是前端连上 websocket 之后用 JS 换的；首次 HTML 里写死的是 Streamlit 自带 `./favicon.png` 与 `<title>Streamlit</title>`。移动端这些界面只认首次 HTML 声明的、足够大的图标，于是退回字母。
+- 修法：`scripts/patch_streamlit_static.py` 直接改 `.venv` 里 Streamlit 的 `static/favicon.png`（换成 `assets/mimi/favicon.png`，256×256，原图留作 `favicon.streamlit.png`）和 `static/index.html`（加 `icon`/`apple-touch-icon`/`apple-mobile-web-app-title`，title 改喵喵亭；幂等，标记 `<!-- mimi-icon -->`）。**升级 Streamlit 后要重跑**。手机端 Chrome 图标缓存很顽固，可能要清该站点数据或重新加主屏幕。

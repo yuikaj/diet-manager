@@ -66,6 +66,7 @@ PRD：`diet_system_PRD.md`（实现前读对应 Phase）。**历史决策与踩�
 - **改完代码后不会自动生效**，必须重启 launchd 管理的进程：`launchctl kickstart -k gui/$(id -u)/com.dietmanager.streamlit`
 - 查日志排障：`logs/streamlit.err.log`（应用报错）、`logs/cloudflared.err.log`（tunnel 连接问题）、`logs/backup.log`（每日备份）
 - 确认服务状态：`launchctl list | grep dietmanager`（状态码非 0 说明进程刚崩溃过）
+- **升级 Streamlit 后重跑** `.venv/bin/python scripts/patch_streamlit_static.py`：把喵喵头像和「喵喵亭」写进 Streamlit 自带的 `static/index.html`，否则手机 Chrome 只显示字母 N — decisions §65
 
 ---
 
@@ -119,6 +120,7 @@ PRD：`diet_system_PRD.md`（实现前读对应 Phase）。**历史决策与踩�
 | `scripts/backfill_fat_detail.py` | 按 USDA ID 回填脂肪细分（仅带真实 FDC ID 的条目） |
 | `scripts/ai_fill_fat_detail.py` | Gemini 按脂肪贡献量排序补细分，`--top 46` 覆盖 80% 摄入 |
 | `scripts/ai_fill_micronutrients.py` | Gemini 按用量排序补维A/镁/锌等，`--nutrient vita --top 40`（decisions §36） |
+| `scripts/patch_streamlit_static.py` | 改 `.venv` 里 Streamlit 的静态 favicon/index.html 为喵喵亭图标与标题，幂等，升级 Streamlit 后重跑（decisions §65） |
 | `scripts/repair_curated_drift.py` | 把缓存里的人工修正写回 `local_nutrition.json`，幂等（decisions §42c） |
 | `tests/test_nutrition_math.py` | 算术口径回归测试（decisions §44） |
 | `tests/test_inventory_grouping.py` | 库存分组/可用性判据/同义词折叠测试（decisions §55） |
