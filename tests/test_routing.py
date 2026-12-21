@@ -41,6 +41,31 @@ def _load_routing_namespace() -> dict:
     return ns
 
 
+class PagePathInvariant(unittest.TestCase):
+    """§64: the default page is served at "" and the /log alias is the only
+    st.Page that spells out url_path="log". Two pages on one pathname is a
+    StreamlitAPIException at startup — it took the site down for a minute."""
+
+    def test_only_the_alias_names_log_and_the_default_is_empty(self):
+        tree = ast.parse(APP.read_text(encoding="utf-8"))
+        consts, ifexps = [], []
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Call) and getattr(node.func, "attr", None) == "Page":
+                for kw in node.keywords:
+                    if kw.arg != "url_path":
+                        continue
+                    if isinstance(kw.value, ast.Constant):
+                        consts.append(kw.value.value)
+                    elif isinstance(kw.value, ast.IfExp):
+                        ifexps.append(kw.value)
+        self.assertEqual(consts, ["log"])                       # exactly one literal pathname
+        self.assertEqual(len(ifexps), 1)                         # the PAGES comprehension
+        body = ifexps[0].body
+        self.assertTrue(isinstance(body, ast.Constant) and body.value == "")
+        ns = _load_routing_namespace()
+        self.assertEqual(ns["DEFAULT_SLUG"], "log")              # the alias reuses the default's slug
+
+
 class RoutingTableTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):

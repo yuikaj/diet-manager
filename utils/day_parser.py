@@ -415,6 +415,8 @@ def plan_prefill(parsed: dict, current: dict) -> tuple:
 # for when the dish can't be matched to a recipe.
 
 DELTA_PAST_DAYS = 60     # how far back a sentence may refer
+MAX_ITEM_G = 5000        # one person, one sitting: anything above is a unit slip (「500 kg」)
+MAX_PORTIONS = 20        # 份 of one simple dish
 DELTA_FUTURE_DAYS = 7    # 「明天中午打算…」 is allowed, a month ahead is not
 
 _DELTA_OPS = {
@@ -780,6 +782,9 @@ def normalize_delta(raw: dict, *, today: date, text: Optional[str] = None) -> di
             if g is None or g <= 0:
                 warnings.append(f"{where}：「{name}」没有可用的克数，已忽略")
                 continue
+            if g > MAX_ITEM_G:
+                warnings.append(f"{where}：「{name}」{g:g} g 不像一个人一顿的量（上限 {MAX_ITEM_G} g），已忽略")
+                continue
             out.append({"name": name, "grams": g, "estimated": bool(it.get("estimated", True))})
         return out
 
@@ -856,6 +861,9 @@ def normalize_delta(raw: dict, *, today: date, text: Optional[str] = None) -> di
         p = _num(it.get("portions"))
         if p is None or p <= 0:
             warnings.append(f"简单菜「{name}」没有可用的份数，按 1 份估")
+            p, est = 1.0, True
+        elif p > MAX_PORTIONS:
+            warnings.append(f"简单菜「{name}」{p:g} 份不像一个人一顿的量，按 1 份估")
             p, est = 1.0, True
         simple.append({"name": name, "portions": p,
                        "extras": _items(it.get("extras"), f"简单菜「{name}」的配料"),

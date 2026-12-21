@@ -364,7 +364,7 @@ class TestMergeDinner(unittest.TestCase):
         self.assertEqual(lo["recipe_id"], "r_old")      # 辣子鸡 cooked after 白切鸡
         self.assertEqual((lo["dish"], lo["share"]), ("鸡", 0.5))
         self.assertEqual(lo["items"], [_item("鸡肉", 150, True)])
-        self.assertEqual(out["notes"], [])
+        self.assertEqual(out["notes"], ["剩菜「鸡」按「辣子鸡」算"])   # the match is shown (§67)
 
     def test_leftover_without_match_keeps_items_and_notes(self):
         out = _merge(empty_day(), {"dinner": {"op": "append", "leftover": [
@@ -380,6 +380,62 @@ class TestMergeDinner(unittest.TestCase):
         day["leftovers"] = [{"dish": "鸡", "share": 0.5, "recipe_id": "r_bqj", "items": []}]
         out = _merge(day, {"dinner": {"op": "replace", "recipes": ["酱鸭"]}})
         self.assertEqual((out["rids"], out["simple_ings"], out["leftovers"]), (["r_jy"], [], []))
+
+
+class TestAuditFixes(unittest.TestCase):
+    """§67: what the blind audit found in the merge layer."""
+
+    def test_recipe_name_prefers_main_ingredient_ending(self):
+        from utils.day_merge import match_recipe_name_str
+        book = {"清炒鸡毛菜": "r1", "白切鸡": "r2", "椰子鸡": "r3", "鸡蛋羹": "r4"}
+        self.assertEqual(match_recipe_name_str("鸡", book), "白切鸡")        # ends with 鸡, shortest
+        self.assertEqual(match_recipe_name_str("鸡毛菜", book), "清炒鸡毛菜")
+        self.assertEqual(match_recipe_name_str("半只白切鸡", book), "白切鸡")   # name inside the words
+        self.assertEqual(match_recipe_name(" 鸡 ", book), "r2")
+        self.assertIsNone(match_recipe_name_str("鱼", book))
+
+    def test_recent_recipe_prefers_name_inside_dish_then_ending(self):
+        recent = [{"id": "a", "name": "清炒鸡毛菜", "last_cooked": "2026-12-16 18:00:00"},
+                  {"id": "b", "name": "白切鸡",     "last_cooked": "2026-12-14 18:00:00"},
+                  {"id": "c", "name": "椰子鸡",     "last_cooked": "2026-12-15 18:00:00"}]
+        self.assertEqual(match_recent_recipe("鸡", recent)["id"], "c")        # ends with 鸡, newest
+        self.assertEqual(match_recent_recipe("半只白切鸡", recent)["id"], "b")
+        self.assertEqual(match_recent_recipe("鸡毛菜", recent)["id"], "a")
+        self.assertIsNone(match_recent_recipe("鸭", recent))
+
+    def test_resolved_dinner_names_are_noted(self):
+        out = _merge(empty_day(), {"dinner": {"op": "append", "recipes": ["鸡毛菜", "白切鸡"]}})
+        self.assertEqual(out["rids"], ["r_jmc", "r_bqj"])
+        self.assertEqual(out["notes"], ["「鸡毛菜」记为菜谱「清炒鸡毛菜」"])
+
+    def test_plan_without_plan_rids_keeps_dinner_and_notes(self):
+        day = dict(empty_day(), rids=["r_xf"], solo_ings=[_ing("饺子", 200)])
+        out = _merge(day, {"dinner": {"op": "replace", "plan": True}}, plan_rids=[])
+        self.assertEqual(out["rids"], ["r_xf"])
+        self.assertEqual(out["solo_ings"], [])                 # the replace still replaces the rest
+        self.assertTrue(any("没有可按的规划" in n for n in out["notes"]))
+        out = _merge(day, {"dinner": {"op": "replace", "plan": True}}, plan_rids=["r_bqj"])
+        self.assertEqual(out["rids"], ["r_bqj"])
+        self.assertEqual(out["notes"], [])
+
+    def test_replace_over_deducted_simple_is_noted(self):
+        day = dict(empty_day(), simple_ings=[{"name": "生菜", "portions": 1.0, "extras": [],
+                                              "estimated": False, "deducted": True}])
+        out = _merge(day, {"dinner": {"op": "replace", "solo": [_item("面", 300)]}})
+        self.assertEqual(out["simple_ings"], [])
+        self.assertTrue(any("生菜" in n and "不会退回" in n for n in out["notes"]))
+        out = _merge(empty_day(), {"dinner": {"op": "replace", "solo": [_item("面", 300)]}})
+        self.assertEqual(out["notes"], [])
+
+    def test_deleted_recipe_falls_back_to_items(self):
+        lo = [{"dish": "鸡", "share": 0.5, "recipe_id": "r_gone", "items": [_item("鸡肉", 150, True)]}]
+        self.assertEqual([i["name"] for i in expand_leftovers(lo, lambda rid: [])], ["鸡肉"])
+        self.assertEqual(expand_leftovers(lo, lambda rid: [_ing("鸡", 800)])[0]["amount"], 400.0)
+
+    def test_fruit_g_zero_is_zero(self):
+        from utils.day_merge import day_from_log
+        self.assertEqual(day_from_log({"dinner_placeholder": json.dumps({"fruit_g_each": 0})})["fruit_g"], 0)
+        self.assertEqual(day_from_log({"dinner_placeholder": json.dumps({})})["fruit_g"], 65)
 
 
 class TestNameMatching(unittest.TestCase):

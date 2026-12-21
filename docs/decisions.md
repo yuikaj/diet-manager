@@ -809,5 +809,17 @@ expander 是 `<details>`，一搜五个 tab 的匹配块全展开；命中还可
 - 合并 `merge_day`：底子 = 当天已有的自定义清单（有就改那份，「早餐吃了包子」之后「还加了个蛋」），否则常规；之前记为没吃也按常规起、留 note。结果**存成普通自定义清单**（`mode: custom`），不新增 mode：DB、`save_daily_log`、`day_from_log`、历史回放一行没改。全去掉 → 记为没吃。remove 全部对不上且没有 add → 这餐不动。
 - 显示：确认卡「🌅 早餐（常规基础上改）：− 鸡蛋 · + 盐水鸭 100 g」（`describe_delta`）；首页「目前记了」和历史记录对着常规做差显示（`describe_vs_default`：「常规 − 鸡蛋 + 盐水鸭 100 g」，整个组件都没了折回组件名，按常规顺序排），常规里不到一半在时才退回列整张清单。
 - 搬家：`_BFST_INGS/_LUNCH_INGS/_BFST_DETAIL/_LUNCH_DETAIL` 从 `views/nutrition/engine.py` 搬到 `utils/meal_defaults.py`（纯模块），engine 原名再导出——`day_merge` 不能 import engine（engine import 了 day_merge，会循环，而且 day_merge 不许碰 streamlit）。
-- 测试：`tests/test_meal_defaults.py`（19）、`test_day_delta.py` +10（含第四个 few-shot 例子）、`test_day_merge.py` +9；全量 316。`apptest_log.py` 加第 6 个用例（修改常规 → 存成 13 样自定义 → 再说「没喝咖啡」在那份上继续改成 11 样，首页摘要显示 常规 − 鸡蛋、咖啡 + 盐水鸭）。线上真调 Gemini 两句：「早餐没吃鸡蛋，加了 100 克盐水鸭，咖啡照常喝了」「早上粥没喝，鸡蛋吃了两个，牛奶换成燕麦奶」都解析对（后者 − 粥、牛奶 · + 鸡蛋 110 g、燕麦奶 150 g ❓）。
+- 测试：`tests/test_meal_defaults.py`（18）、`test_day_delta.py` +10（含第四个 few-shot 例子）、`test_day_merge.py` +9；全量 316。`apptest_log.py` 加第 6 个用例（修改常规 → 存成 13 样自定义 → 再说「没喝咖啡」在那份上继续改成 11 样，首页摘要显示 常规 − 鸡蛋、咖啡 + 盐水鸭）。线上真调 Gemini 两句：「早餐没吃鸡蛋，加了 100 克盐水鸭，咖啡照常喝了」「早上粥没喝，鸡蛋吃了两个，牛奶换成燕麦奶」都解析对（后者 − 粥、牛奶 · + 鸡蛋 110 g、燕麦奶 150 g ❓）。
 - 没做：「一句话记一天」（全日营养 tab 的旧入口）不认 modify，照旧。
+
+### 67. 盲审（2026-12-21）：一次不知情 agent 对 §61–§66 的全面审计及修复
+
+- 做法：派一个没有本会话上下文的 agent，只给代码、CLAUDE.md 和 decisions §61–§66，要求所有发现用脚本复现、猜测与实锤分开写。它用 20k 次 fuzz 过了 `normalize_delta → merge_day → to_compute_kwargs → describe_vs_default` 全链路（零异常），AppTest 在快照副本上跑。值得定期再来一次。
+- **高危（已复现）保存失败重复扣库存**：`_confirm` 先扣库存再写行，中间没兜底；写行报错时卡片留在屏幕上、状态仍是未扣，再点就扣第二遍（副本复现 3 → 2 → 1）。修：扣完立刻把带 `deducted` 标记的清单存回 `_PENDING`，写行包在 `except sqlite3.Error` 里给 `st.error`（说清库存已扣、再点只补写记录），重试只写行。没有反过来先写行：那样失败时会留一条「已记但没扣」的行，而且仍要第二次写。AppTest 第 7 个用例打桩 `save_daily_log` 抛错验证。
+- **中：菜名子串匹配配错了看不见**：「半只鸡」会配到最近做过的「清炒鸡毛菜」，卡片只显示「剩菜 鸡 ½」。修两处：(1) 匹配偏好——原话包含菜名（「半只白切鸡」）最优；菜名包含原话时**以原话结尾**的优先（菜名以主料结尾：鸡 → 白切鸡 / 椰子鸡，不是鸡毛菜），再按最近做过 / 最短；(2) 配到的菜名和原话不同就进 notes 上卡片（「剩菜「鸡」按「白切鸡」算」「「鸡毛菜」记为菜谱「清炒鸡毛菜」」）。单字菜名本质上有歧义，最后一道关是人看卡片。
+- **中：「昨天晚餐按规划」清空晚餐**：非当天没有可按的规划，replace + plan 把 rids 置空且不提示。修：plan 为真但没有规划时留 note、rids 保持原样（replace 的其他格子照旧替换）。
+- **中：AppTest 套件不能重复跑**：同一份快照第二次跑失败 3 个（今天的行、`测试零食甲` 残留）。修：`_reset_today()` 在每个用例 setUp 删 `daily_logs` 当天行、`nutrition_cache` 与 `local_nutrition.json` 里 `测试*` 条目。只删测试自己造的东西。
+- 顺手修的小项：item 克数上限 `MAX_ITEM_G=5000`、简单菜 `MAX_PORTIONS=20`（超了丢弃/按 1 份并警告）；remove 里「粥和鸡蛋」按 和/跟/与/及/、/, 拆开再匹配，且对着原清单匹配（「咖啡」之后再说「牛奶」不算没匹配）；同一次 add 里同名相加再覆盖（两条鸡蛋 55 = 110）；`describe_vs_default`/`modify_meal` 跳过没 name 的条目；`expand_leftovers` 菜谱被删（返回空表）时退回模型估的 items；`fruit_g_each: 0` 不再读成 65；replace 掉已扣库存的简单菜时 note「不会退回」（§61 留的坑）；记上后缺营养的提示指向卡片上的「⚡ 用 AI 补」；`merge_day` docstring 写明输入必须是 `normalize_delta` 的输出；`test_routing.py` 用 ast 钉死「默认页 url_path 为空、只有别名页写 log」（§64 那次上线即崩没有回归测试）；`apptest_routing.py` 文档字符串改掉过期的 `calc_md5("log")` 说法。
+- 审计确认无误的部分（不用再查）：`save_daily_log` 的 None/[] 五处调用；`deduct_simple` 正常路径单次扣减；每人份 / 两人份算术；modify 各边界；日期换算含跨月跨年与周 X；`views/log.py` 对照 CLAUDE.md 的 Streamlit 状态规则；路由与别名页；`127.0.0.1` 绑定与 tunnel；静态图标补丁幂等、无注入；Access 免登录只放一张图；日志里没有 key。
+- 没修（设计层面）：全日营养页「先计算 → 手机上记一笔 → 再保存」会存下陈旧的合计（计算时读的 `stored_extra_ings`，保存时不重算）；`?t=` 同一文本在同一会话内第二次被忽略。Gemini prompt 里库存 / 菜谱名是原样插入的，家庭自用、且结果经确认卡，风险低，记一笔。
+- 全量 unittest 329；AppTest 11（log 7 + routing 4），同一快照连跑两遍都过。

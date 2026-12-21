@@ -12,6 +12,8 @@ still holds: the model fills in, the user commits). The confirm step is also
 the only place 简单菜 take stock out of the inventory, once, guarded by the
 `deducted` flag (§61).
 """
+import logging
+import sqlite3
 from datetime import date, timedelta
 
 import streamlit as st
@@ -147,24 +149,46 @@ def _missing_block(p: dict) -> None:
 
 
 def _confirm(p: dict) -> None:
-    """The one write: stock first (flags `deducted`), then the row."""
+    """The one write: stock first (flags `deducted`), then the row.
+
+    The two writes are not atomic, so the post-deduction list is parked back
+    into `_PENDING` *before* the row is written. If `save_daily_log` raises,
+    the card stays up carrying `deducted: True` for what already left the
+    shelf, and the retry only writes the row. Without that, a failed save
+    re-deducted on the next click — the 「只扣一次」 invariant (§22/§61) broken
+    from the other side, with stock gone and no row to show for it (§67).
+    """
     merged, res, iso = p["merged"], p["res"], p["date"]
     new_simple, lines = deduct_simple(merged["simple_ings"], get_all_inventory_cached())
-    save_daily_log(
-        iso, res["total"], merged["rids"], merged["fruits"], int(merged["fruit_g"]),
-        bfst_skip=merged["bfst_skip"], bfst_custom_ings=merged["bfst_custom_ings"],
-        lunch_skip=merged["lunch_skip"], lunch_custom_ings=merged["lunch_custom_ings"],
-        staple_ings=merged["staple_ings"], addon_ings=merged["addon_ings"],
-        solo_ings=merged["solo_ings"], snack_ings=merged["snack_ings"],
-        ingredients_snapshot=res["snapshot"],
-        simple_ings=new_simple, leftovers=merged["leftovers"],   # lists, never None here
-    )
+    merged["simple_ings"] = new_simple
+    lines = list(p.get("deduct_lines") or []) + lines      # a retry adds nothing new
+    p["deduct_lines"] = lines
+    st.session_state[_PENDING] = p
+    try:
+        save_daily_log(
+            iso, res["total"], merged["rids"], merged["fruits"], int(merged["fruit_g"]),
+            bfst_skip=merged["bfst_skip"], bfst_custom_ings=merged["bfst_custom_ings"],
+            lunch_skip=merged["lunch_skip"], lunch_custom_ings=merged["lunch_custom_ings"],
+            staple_ings=merged["staple_ings"], addon_ings=merged["addon_ings"],
+            solo_ings=merged["solo_ings"], snack_ings=merged["snack_ings"],
+            ingredients_snapshot=res["snapshot"],
+            simple_ings=new_simple, leftovers=merged["leftovers"],   # lists, never None here
+        )
+    except sqlite3.Error as e:
+        # User-facing failure (§60): say what did and did not happen, keep the
+        # card so the retry is one tap, and promise it will not deduct again.
+        logging.getLogger(__name__).exception("饮食记录 保存失败")
+        done = f"库存已经扣了（{'；'.join(lines)}），" if lines else ""
+        st.session_state[_ERR] = (f"这天的记录没写进去：{e}。{done}"
+                                  "再点一次「✅ 记上」只会补写记录，不会再扣库存。")
+        return
+    st.session_state.pop(_ERR, None)
     t = res["total"]
     msg = [f"✅ 已记到 {iso}：{t.get('kcal', 0):.0f} kcal · 蛋白质 {t.get('protein', 0):.0f} g"]
     msg += [f"📦 {l}" for l in lines]
     if miss := res.get("missing"):
         msg.append("⚠️ 不在营养库、按 0 计：" + "、".join(miss)
-                   + "（去「营养分析 → 全日营养」用 AI 补）")
+                   + "（下次解析时点卡片上的「⚡ 用 AI 补」，或去「营养分析 → 食材库」补）")
     st.session_state[_MSG] = msg
     st.session_state.pop(_PENDING, None)
     # The text_area already exists this run, so its key can't be written now
@@ -219,7 +243,7 @@ def _confirm_card(p: dict) -> None:
             _confirm(p)
             st.rerun()
         if c2.button("✖️ 放弃", width="stretch", key="log_cancel"):
-            for k in (_PENDING, "ai_nutr_parsed", "ai_nutr_origin", _AI_ERR):
+            for k in (_PENDING, "ai_nutr_parsed", "ai_nutr_origin", _AI_ERR, _ERR):
                 st.session_state.pop(k, None)
             st.rerun()
 

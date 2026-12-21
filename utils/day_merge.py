@@ -119,8 +119,9 @@ def day_from_log(log: Optional[dict]) -> dict:
 
     extra = _loads(log.get("dinner_placeholder"), {}) or {}
     day["fruits"]  = list(extra.get("fruits") or [])
+    raw_g = extra.get("fruit_g_each")
     try:
-        day["fruit_g"] = int(float(extra.get("fruit_g_each") or 65))
+        day["fruit_g"] = 65 if raw_g in (None, "") else int(float(raw_g))
     except (TypeError, ValueError):
         day["fruit_g"] = 65
     day["addon_ings"]  = list(extra.get("addon_ings") or [])
@@ -181,23 +182,34 @@ def _to_items(items) -> list:
 
 # ── Name matching ────────────────────────────────────────────
 
-def match_recipe_name(query: str, recipes_by_name: dict) -> Optional[str]:
-    """Recipe id for a dish named in speech: exact name first, then a recipe
-    whose name contains the words (「鸡毛菜」→「清炒鸡毛菜」), then the words
-    containing a recipe name. Among several substring hits the shortest recipe
-    name wins — it shares the most with the query. None when nothing fits."""
+def match_recipe_name_str(query: str, recipes_by_name: dict) -> Optional[str]:
+    """The recipe *name* a spoken dish resolves to (see `match_recipe_name`).
+
+    Exact name first; then recipes whose name contains the words
+    (「鸡毛菜」→「清炒鸡毛菜」) — among those, one that *ends* with the words
+    beats one that merely contains them, because a dish name ends with its
+    main ingredient (「鸡」→「白切鸡」, not 「清炒鸡毛菜」), then the shortest;
+    then the words containing a recipe name, longest name first (it covers
+    most of what was said). None when nothing fits. Callers show the resolved
+    name on the confirm card when it differs from what was said (§67)."""
     q = (query or "").strip()
     if not q:
         return None
     if q in recipes_by_name:
-        return _rid(recipes_by_name[q])
-    hits = [n for n in recipes_by_name if q in n]
-    if not hits:
-        hits = [n for n in recipes_by_name if n and n in q]
-    if not hits:
-        return None
-    best = min(hits, key=len)
-    return _rid(recipes_by_name[best])
+        return q
+    hits = [n for n in recipes_by_name if n and q in n]
+    if hits:
+        return min(hits, key=lambda n: (not n.endswith(q), len(n)))
+    hits = [n for n in recipes_by_name if n and n in q]
+    if hits:
+        return max(hits, key=len)
+    return None
+
+
+def match_recipe_name(query: str, recipes_by_name: dict) -> Optional[str]:
+    """Recipe id for a dish named in speech; `match_recipe_name_str` picks it."""
+    name = match_recipe_name_str(query, recipes_by_name)
+    return None if name is None else _rid(recipes_by_name[name])
 
 
 def _rid(v) -> Optional[str]:
@@ -215,17 +227,27 @@ def _parse_dt(s) -> datetime:
 
 def match_recent_recipe(dish: str, recent_recipes: list) -> Optional[dict]:
     """The recently cooked recipe a leftover refers to. `dish` is whatever the
-    sentence said (「鸡」「半只鸭」); a recipe matches when its name contains
-    the dish or the dish contains its name. Several hits → the most recently
-    cooked, because 「剩菜」 almost always means last night's pot."""
+    sentence said (「鸡」「半只鸭」「白切鸡」).
+
+    Order: the dish *contains* a recipe name (「半只白切鸡」→ 白切鸡; longest
+    name, then most recent) → the recipe name contains the dish — a name that
+    ends with it first (「鸡」→ 白切鸡 / 椰子鸡 before 清炒鸡毛菜, dish names end
+    with the main ingredient), then the most recently cooked, because 「剩菜」
+    almost always means last night's pot. The match is shown on the confirm
+    card (§67): a one-character dish word is genuinely ambiguous and the
+    person, not this function, has the last word.
+    """
     d = (dish or "").strip()
     if not d:
         return None
-    hits = [r for r in (recent_recipes or [])
-            if r.get("name") and (d in r["name"] or r["name"] in d)]
+    recent = [r for r in (recent_recipes or []) if r.get("name")]
+    covered = [r for r in recent if r["name"] in d]
+    if covered:
+        return max(covered, key=lambda r: (len(r["name"]), _parse_dt(r.get("last_cooked"))))
+    hits = [r for r in recent if d in r["name"]]
     if not hits:
         return None
-    return max(hits, key=lambda r: _parse_dt(r.get("last_cooked")))
+    return max(hits, key=lambda r: (r["name"].endswith(d), _parse_dt(r.get("last_cooked"))))
 
 
 # ── Merge ────────────────────────────────────────────────────
@@ -295,6 +317,10 @@ def _leftover_entries(raw: list, recent_recipes: list, notes: list) -> list:
             notes.append(f"剩菜「{dish or '?'}」没对上最近 7 天做过的菜，也没有食材估算，按 0 计")
         elif hit is None:
             notes.append(f"剩菜「{dish}」没对上最近 7 天做过的菜，用估算的食材克数")
+        elif hit.get("name") != dish:
+            # Substring matching is how 「半只鸡」 finds 白切鸡 — and how it could
+            # find 清炒鸡毛菜. Always say which pot it was priced as.
+            notes.append(f"剩菜「{dish}」按「{hit['name']}」算")
         out.append({"dish": dish or (hit or {}).get("name") or "",
                     "share": share,
                     "recipe_id": hit.get("id") if hit else None,
@@ -327,9 +353,11 @@ def merge_day(day: dict, delta: dict, *, recipes_by_name: dict,
     and no items) go to the returned dict's `"notes"` list; `to_compute_kwargs`
     strips it, so the dict is still one `**` away from `compute_fullday`.
 
-    Known limit: `replace` on a dinner whose simple dishes were already
-    deducted drops the entries but cannot give the stock back — the UI should
-    say so before confirming such a replace.
+    `delta` must be `normalize_delta` output (every section a dict with the
+    documented keys and list fields); raw model JSON is not coerced here.
+
+    `replace` on a dinner whose simple dishes were already deducted drops the
+    entries but cannot give the stock back; a note says so before confirming.
     """
     out = {k: (list(v) if isinstance(v, list) else v) for k, v in day.items()}
     for k, v in empty_day().items():
@@ -373,14 +401,25 @@ def merge_day(day: dict, delta: dict, *, recipes_by_name: dict,
     dsec = delta.get("dinner")
     dop = _op(dsec, _DINNER_OPS)
     if dop in ("replace", "append"):
-        rids: list = [] if dop == "replace" else list(out["rids"])
-        if dsec.get("plan"):
+        plan_wanted = bool(dsec.get("plan"))
+        plan_empty = plan_wanted and not plan_rids
+        if plan_empty:
+            # 「昨天晚餐按规划」: there is no plan to follow for another day (or
+            # today's menu is not out yet). Say so and keep what the day has,
+            # instead of quietly replacing dinner with nothing.
+            notes.append("没有可按的规划（不是今天，或今天还没发布菜单），晚餐菜谱保持原样")
+        rids: list = list(out["rids"]) if (dop == "append" or plan_empty) else []
+        if plan_wanted:
             rids.extend(r for r in (plan_rids or []) if r not in rids)
         for name in dsec.get("recipes") or []:
-            rid = match_recipe_name(name, recipes_by_name)
+            mname = match_recipe_name_str(name, recipes_by_name)
+            rid = None if mname is None else _rid(recipes_by_name[mname])
             if rid is None:
                 notes.append(f"菜谱库里没找到「{name}」，没记进晚餐")
-            elif rid not in rids:
+                continue
+            if mname != name:
+                notes.append(f"「{name}」记为菜谱「{mname}」")
+            if rid not in rids:
                 rids.append(rid)
         addon = _to_ings(dsec.get("addon"))
         solo = _to_ings(dsec.get("solo"))
@@ -388,6 +427,10 @@ def merge_day(day: dict, delta: dict, *, recipes_by_name: dict,
         leftover = _leftover_entries(dsec.get("leftover"), recent_recipes, notes)
         out["rids"] = rids
         if dop == "replace":
+            gone = [s.get("name") for s in out["simple_ings"] if s.get("deducted")]
+            if gone:
+                notes.append("之前记的简单菜「" + "、".join(str(g) for g in gone)
+                             + "」已经扣过库存，这次换掉不会退回")
             out["addon_ings"], out["solo_ings"] = addon, solo
             out["simple_ings"] = _merge_simple([], simple)
             out["leftovers"] = leftover
@@ -515,12 +558,15 @@ def expand_leftovers(leftovers: list,
         except (TypeError, ValueError):
             share = 0.0
         rid = l.get("recipe_id")
-        if rid and share > 0:
-            for ing in recipe_ings_for_two_fn(rid) or []:
+        ings = (recipe_ings_for_two_fn(rid) or []) if (rid and share > 0) else []
+        if ings:
+            for ing in ings:
                 scaled = dict(ing)
                 scaled["amount"] = float(ing.get("amount") or 0) * share
                 out.append(scaled)
         else:
+            # No recipe, or the recipe was deleted since (its list comes back
+            # empty): the model's own gram guesses are better than a silent 0.
             out.extend(_to_ings(l.get("items")))
     return out
 

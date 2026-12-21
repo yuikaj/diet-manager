@@ -39,6 +39,29 @@ def _btn(at, key):
     return [b for b in at.button if b.key == key]
 
 
+def _reset_today():
+    """Make the suite re-runnable on the same snapshot: every case assumes
+    「today」 has no row and the stub ingredient 测试零食甲 is not in the cache.
+    Deletes only what the tests themselves create (§67)."""
+    with _db() as c:
+        c.execute("delete from daily_logs where date=?", (TODAY,))
+        c.execute("delete from nutrition_cache where ingredient_name like '测试%'")
+        c.commit()
+    lj = DB.parent / "local_nutrition.json"
+    if lj.exists():
+        data = json.loads(lj.read_text(encoding="utf-8") or "{}")
+        gone = [k for k in data if str(k).startswith("测试")]
+        if gone:
+            for k in gone:
+                data.pop(k)
+            lj.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
+
+
+class _Reset(unittest.TestCase):
+    def setUp(self):
+        _reset_today()
+
+
 def _qty_item():
     with _db() as c:
         r = c.execute("select name, quantity from inventory where item_type='quantity' "
@@ -46,7 +69,7 @@ def _qty_item():
     return r["name"], float(r["quantity"])
 
 
-class LogPageFlow(unittest.TestCase):
+class LogPageFlow(_Reset):
     """One sentence → card → 记上 → row/blob/stock/流水; a second sentence appends."""
 
     def test_1_parse_confirm_append(self):
@@ -179,7 +202,7 @@ if __name__ == "__main__":
     unittest.main()
 
 
-class LogPageModify(unittest.TestCase):
+class LogPageModify(_Reset):
     """「早餐没吃鸡蛋，加了 100 克盐水鸭」: modify = 常规 − 鸡蛋 + 盐水鸭, stored as a
     custom list; the card and 「今天到现在」 say it the short way (decisions §66)."""
 
@@ -225,3 +248,50 @@ class LogPageModify(unittest.TestCase):
         self.assertTrue("黑咖啡" not in names and "牛奶" not in names and "盐水鸭" in names)
         md = " ".join(m.value for m in at.markdown)
         self.assertIn("🌅 早餐：常规 − 鸡蛋、咖啡 + 盐水鸭 100 g", md)
+
+
+class LogPageSaveFailure(_Reset):
+    """§67 (audit H1): a failed row write must not deduct stock twice on retry."""
+
+    def test_7_failed_save_keeps_card_and_retry_does_not_rededuct(self):
+        item, qty = _qty_item()
+        raw = {"date": None,
+               "dinner": {"op": "append", "plan": False, "recipes": [], "addon": [], "solo": [],
+                          "simple": [{"name": item, "portions": 1.0, "extras": [], "estimated": False}],
+                          "leftover": []}}
+        at = _at(); at.run()
+        with patch("utils.day_parser._call_gemini_json", return_value=raw):
+            at.text_area(key="log_txt").set_value("微波了 1 份" + item)
+            at.button(key="log_parse").click().run()
+        self.assertTrue(_btn(at, "log_ok"))
+        with _db() as c:
+            n0 = c.execute("select count(*) from inventory_log").fetchone()[0]
+
+        with patch("views.log.save_daily_log", side_effect=sqlite3.OperationalError("database is locked")):
+            at.button(key="log_ok").click().run()
+        self.assertEqual([e.value for e in at.exception], [])          # handled, not a traceback
+        errs = " ".join(e.value for e in at.error)
+        self.assertIn("没写进去", errs)
+        self.assertIn("不会再扣", errs)
+        self.assertTrue(_btn(at, "log_ok"), "card must stay for the retry")
+        with _db() as c:
+            q1 = c.execute("select quantity from inventory where name=?", (item,)).fetchone()[0]
+            n1 = c.execute("select count(*) from inventory_log").fetchone()[0]
+            row = c.execute("select 1 from daily_logs where date=?", (TODAY,)).fetchone()
+        self.assertEqual(float(q1), qty - 1)                            # deducted once
+        self.assertEqual(n1, n0 + 1)
+        self.assertIsNone(row)                                          # and no row yet
+        self.assertTrue(at.session_state["log_pending"]["merged"]["simple_ings"][0]["deducted"])
+
+        at.button(key="log_ok").click().run()                           # retry, real save
+        self.assertEqual([e.value for e in at.exception], [])
+        self.assertFalse(_btn(at, "log_ok"))
+        self.assertFalse(any("没写进去" in e.value for e in at.error))
+        with _db() as c:
+            q2 = c.execute("select quantity from inventory where name=?", (item,)).fetchone()[0]
+            n2 = c.execute("select count(*) from inventory_log").fetchone()[0]
+            log = c.execute("select dinner_placeholder from daily_logs where date=?", (TODAY,)).fetchone()
+        self.assertEqual(float(q2), qty - 1)                            # still once
+        self.assertEqual(n2, n0 + 1)
+        self.assertTrue(json.loads(log["dinner_placeholder"])["simple_ings"][0]["deducted"])
+        self.assertTrue(any("已记到" in s.value for s in at.success))

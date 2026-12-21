@@ -10,8 +10,9 @@ snapshot, never on the production checkout:
 How pages are selected: AppTest.switch_page() only accepts script *files*,
 and our pages are callables, so we set the private `_page_hash` to
 calc_md5(<url_path>) — exactly what st.Page computes for its _script_hash —
-before run(). The default page's hash is still calc_md5("log") even
-though it is served at "/".
+before run(). The default page is served at "/" (url_path ""), so for it
+set nothing: calc_md5("log") now selects the /log alias page, which hops
+to "/" on every run (decisions §64; apptest_log.py relies on this too).
 """
 import unittest
 from pathlib import Path

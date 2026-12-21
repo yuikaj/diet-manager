@@ -12,6 +12,7 @@ name folding, same as day_merge.
 """
 from __future__ import annotations
 
+import re
 from typing import Optional
 
 from utils.inventory_state import canonical
@@ -159,6 +160,42 @@ def resolve_remove(meal: str, word: str, base: list) -> list:
     return []
 
 
+# 「粥和鸡蛋」「鸡蛋、咖啡」: one remove entry naming two things. Split before
+# resolving, or containment matching keeps whichever half it meets first.
+_SPLIT = re.compile(r"\s*(?:和|跟|与|及|、|,|，|\+)\s*")
+
+
+def _split_words(words) -> list:
+    out = []
+    for w in words or []:
+        for part in _SPLIT.split(str(w or "")):
+            part = part.strip()
+            if part and part not in out:
+                out.append(part)
+    return out
+
+
+def _sum_same(add: list) -> list:
+    """Two 「鸡蛋 55 g」 lines in one `add` are one 110 g line: same-name entries
+    add up here, then the replace rule in modify_meal applies once."""
+    out: list = []
+    for item in add or []:
+        if not isinstance(item, dict) or not item.get("name"):
+            continue
+        c = canonical(item["name"])
+        for k, prev in enumerate(out):
+            if canonical(prev["name"]) == c:
+                merged = dict(prev)
+                merged["amount"] = float(prev.get("amount") or 0) + float(item.get("amount") or 0)
+                if item.get("estimated"):
+                    merged["estimated"] = True
+                out[k] = merged
+                break
+        else:
+            out.append(dict(item))
+    return out
+
+
 def modify_meal(meal: str, base: Optional[list], remove: list, add: list) -> tuple:
     """「在常规（或当前清单）基础上改」: drop what ``remove`` names, then merge ``add``.
 
@@ -169,11 +206,12 @@ def modify_meal(meal: str, base: Optional[list], remove: list, add: list) -> tup
 
     Returns ``(ings, removed_names, unmatched_words)``. Never mutates inputs.
     """
-    ings = [dict(i) for i in (base or default_ings(meal))]
-    removed: list = []
+    ings = [dict(i) for i in (base or default_ings(meal)) if isinstance(i, dict) and i.get("name")]
+    start = list(ings)          # resolve every word against the list as it was:
+    removed: list = []          # 「咖啡」 then 「牛奶」 is not an unmatched 牛奶
     unmatched: list = []
-    for w in remove or []:
-        names = resolve_remove(meal, w, ings)
+    for w in _split_words(remove):
+        names = resolve_remove(meal, w, start)
         if not names:
             unmatched.append(str(w).strip())
             continue
@@ -181,9 +219,7 @@ def modify_meal(meal: str, base: Optional[list], remove: list, add: list) -> tup
             if n not in removed:
                 removed.append(n)
         ings = [i for i in ings if i["name"] not in names]
-    for item in add or []:
-        if not isinstance(item, dict) or not item.get("name"):
-            continue
+    for item in _sum_same(add):
         c = canonical(item["name"])
         for k, i in enumerate(ings):
             if canonical(i["name"]) == c:
@@ -212,8 +248,9 @@ def diff_vs_default(meal: str, ings: list) -> Optional[dict]:
     """
     default = _MEALS[meal][0]
     comps = _components(meal)
+    ings = [i for i in (ings or []) if isinstance(i, dict) and i.get("name")]
     cur = {}
-    for i in ings or []:
+    for i in ings:
         cur.setdefault(canonical(i["name"]), i)
     present = [d for d in default if canonical(d["name"]) in cur]
     if len(present) * 2 < len(default):
@@ -225,7 +262,7 @@ def diff_vs_default(meal: str, ings: list) -> Optional[dict]:
         if abs(float(i.get("amount", 0)) - float(d["amount"])) > 0.01:
             changed.append(i)
     default_canon = {canonical(d["name"]) for d in default}
-    added = [i for i in ings or [] if canonical(i["name"]) not in default_canon]
+    added = [i for i in ings if canonical(i["name"]) not in default_canon]
     # fold whole components, then list in the order the usual list has them
     # (鸡蛋 before 咖啡, as on the plate), not component-table order
     pos = {d["name"]: k for k, d in enumerate(default)}

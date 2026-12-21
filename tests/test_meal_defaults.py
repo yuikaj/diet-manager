@@ -111,6 +111,34 @@ class TestModifyMeal(unittest.TestCase):
         self.assertEqual(sorted(removed), sorted(["牛奶", "可可粉", "混合坚果"]))
 
 
+class TestAuditFixes(unittest.TestCase):
+    """§67: compound remove words, duplicate adds, malformed items."""
+
+    def test_compound_remove_words_are_split(self):
+        ings, removed, un = modify_meal("breakfast", None, ["粥和鸡蛋"], [])
+        self.assertEqual(un, [])
+        self.assertEqual(len(removed), 11)
+        self.assertEqual([i["name"] for i in ings], ["牛奶", "黑咖啡"])
+        ings, removed, un = modify_meal("breakfast", None, ["鸡蛋、咖啡", "火星菜跟牛奶"], [])
+        self.assertEqual(sorted(removed), sorted(["鸡蛋", "黑咖啡", "牛奶"]))
+        self.assertEqual(un, ["火星菜"])
+
+    def test_two_same_name_adds_sum(self):
+        ings, _, _ = modify_meal("breakfast", None, [], [_ing("鸡蛋", 55, estimated=True), _ing("鸡蛋", 55)])
+        eggs = [i for i in ings if i["name"] == "鸡蛋"]
+        self.assertEqual((eggs[0]["amount"], eggs[0].get("estimated")), (110.0, True))
+        self.assertEqual(len(ings), 13)
+        ings, _, _ = modify_meal("breakfast", None, [], [_ing("盐水鸭", 50), _ing("盐水鸭", 50)])
+        self.assertEqual([i for i in ings if i["name"] == "盐水鸭"][0]["amount"], 100.0)
+
+    def test_malformed_items_do_not_crash_the_diff(self):
+        self.assertIsNone(describe_vs_default("breakfast", [{"amount": 60}, None, "x"]))
+        ings = default_ings("breakfast") + [{"amount": 60}]
+        self.assertEqual(describe_vs_default("breakfast", ings), "常规")
+        ings, _, _ = modify_meal("breakfast", [{"amount": 1}] + default_ings("breakfast"), ["鸡蛋"], [])
+        self.assertEqual(len(ings), 12)
+
+
 class TestDiffVsDefault(unittest.TestCase):
     def test_exact_default_is_plain(self):
         self.assertEqual(describe_vs_default("breakfast", default_ings("breakfast")), "常规")

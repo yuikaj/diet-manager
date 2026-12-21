@@ -40,7 +40,7 @@ PRD：`diet_system_PRD.md`（实现前读对应 Phase）。**历史决策与踩�
 ### 深链与 AI 预填
 - 每页有真实路径 `/<slug>`（`st.navigation`，slug 见 `app.py` `PAGE_SPECS`）；各页自己读 `?log=`/`?wish=`，处理完必须 `st.query_params.pop()`，否则刷新再触发；`/?page=<slug>&…` 旧格式由 app.py 重定向（`st.switch_page` 会清空 query string，其余参数经 `_deeplink_params` 搬运） — §50/§59
 - 「一句话记一天」和「小红书收藏」的解析结果**只预填表单，绝不直接写库**；「饮食记录」的解析结果**经确认卡才写库** — LLM 猜的值落库是「界面正常、数据已错」的最坏形态 — §52/§53/§63
-- 「饮食记录」固定流程 `parse_day_delta → day_from_log → merge_day → compute_fullday → 确认 → deduct_simple → save_daily_log`；简单菜只在确认时扣库存一次（`deducted` 标记）；`save_daily_log` 的 `simple_ings`/`leftovers` **None = 保留库里的、[] = 清空**，整行保存路径不要传 [] — §61/§63
+- 「饮食记录」固定流程 `parse_day_delta → day_from_log → merge_day → compute_fullday → 确认 → deduct_simple → save_daily_log`；简单菜只在确认时扣库存一次（`deducted` 标记）；扣完先把带标记的清单存回 `_PENDING` 再写行，写行失败卡片留着、重试不再扣 — §67；`save_daily_log` 的 `simple_ings`/`leftovers` **None = 保留库里的、[] = 清空**，整行保存路径不要传 [] — §61/§63
 - 「饮食记录」早午餐的 `modify`（「没吃鸡蛋」「牛奶换成燕麦奶」）= 当天已有的自定义清单或常规 − remove + add，结果**存成普通自定义清单**，不新增 mode；常规清单与口语组件表（粥 / 鸡蛋 / 咖啡 = 黑咖啡 + 牛奶，一起去）只在 `utils/meal_defaults.py`，engine 的 `_BFST_INGS` 等只是再导出 — §66
 - 预填 `fd_*` 必须经 `fd_pending_prefill` → rerun → 在 `restore_fd_state()` 之后、控件创建之前写值并同步 `_keep_fd_*` 镜像 — §53
 - 新增 `fd_*` 桶要同步五处：`_FD_KEYS`、`_DAYLOG_FORM_DEFAULTS`、`plan_prefill`、`save_daily_log`、`history.py` 回放+编辑框 — 少一处就是「存了总量、丢了清单」 — §58
@@ -130,12 +130,12 @@ PRD：`diet_system_PRD.md`（实现前读对应 Phase）。**历史决策与踩�
 | `tests/test_inventory_log.py` | 库存流水：reason 词表、delta 按 DB 旧值、migration 18 幂等（decisions §57） |
 | `tests/test_weekly_summary.py` | 本周小结纯函数：0/1/7 天、连续偏低边界、周一起算（decisions §57） |
 | `tests/test_day_parser.py` | 一句话记一天 normalize/plan_prefill 纯函数，含 snack（decisions §58） |
-| `tests/test_day_delta.py` | 增量解析 normalize/日期兜底/describe，62 个（decisions §62） |
-| `tests/test_meal_defaults.py` | 口语词→食材解析、modify_meal、对常规做差显示（decisions §66） |
-| `tests/test_day_merge.py` | merge_day 各 op、简单菜/剩菜展开、deducted、save 的 None/[] 规则，42 个（decisions §61） |
-| `tests/test_routing.py` | 路由纯函数 `PAGE_SPECS`/`split_deeplink`，用 ast 抽取不起 Streamlit（decisions §59） |
+| `tests/test_day_delta.py` | 增量解析 normalize/日期兜底/describe/modify/克数上限，74 个（decisions §62/§66/§67） |
+| `tests/test_meal_defaults.py` | 口语词→食材解析、modify_meal、对常规做差显示、连词拆分/同名相加，21 个（decisions §66/§67） |
+| `tests/test_day_merge.py` | merge_day 各 op、简单菜/剩菜展开、deducted、save 的 None/[] 规则、菜名匹配偏好与配到的菜名提示，58 个（decisions §61/§67） |
+| `tests/test_routing.py` | 路由纯函数 `PAGE_SPECS`/`split_deeplink`，用 ast 抽取不起 Streamlit；另用 ast 钉死「默认页 url_path 为空、只有别名页写 `log`」（decisions §59/§64/§67） |
 | `tests/apptest_routing.py` | AppTest 路由套件，无 `test_` 前缀、读 DB，只在快照副本上手动跑（decisions §59） |
-| `tests/apptest_log.py` | AppTest 饮食记录流程套件（解析→记上→追加、深链、报错、AI 补重算、tile 跳转、常规基础上改），同样只在快照副本上跑（decisions §64/§66） |
+| `tests/apptest_log.py` | AppTest 饮食记录流程套件（解析→记上→追加、深链、报错、AI 补重算、tile 跳转、常规基础上改、保存失败不重复扣），每个用例 setUp 清掉「今天」的行与 `测试*` 食材，同一份快照可重复跑；仍只在快照副本上跑（decisions §64/§66/§67） |
 | `tests/test_except_narrowing.py` | 异常窄化契约：坏值回退、DB 错传播、入库失败点名（decisions §60） |
 
 ---

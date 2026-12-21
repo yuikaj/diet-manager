@@ -235,6 +235,24 @@ class TestNormalizeModify(unittest.TestCase):
                          ["📅 今天（12-15）", "🌅 早餐（常规基础上改）：− 鸡蛋 · + 盐水鸭 100 g"])
 
 
+class TestUpperBounds(unittest.TestCase):
+    """§67: a unit slip (「500 kg」) must not reach the card as a confident total."""
+
+    def test_item_over_cap_is_dropped_with_warning(self):
+        out = normalize_delta({"snack": {"op": "append", "items": [_it("薯片", 50), _it("蛋糕", 50000)]}}, today=T)
+        self.assertEqual(out["snack"]["items"], [_it("薯片", 50.0)])
+        self.assertTrue(any("蛋糕" in w and "上限" in w for w in out["_warnings"]))
+        out = normalize_delta({"lunch": {"op": "replace", "items": [_it("面", 5000)]}}, today=T)
+        self.assertEqual(out["lunch"]["items"], [_it("面", 5000.0)])       # the cap itself is allowed
+
+    def test_portions_over_cap_become_one_estimated(self):
+        out = normalize_delta({"dinner": {"op": "append", "simple": [
+            {"name": "生菜", "portions": 99, "estimated": False}]}}, today=T)
+        sp = out["dinner"]["simple"][0]
+        self.assertEqual((sp["portions"], sp["estimated"]), (1.0, True))
+        self.assertTrue(any("生菜" in w and "99" in w for w in out["_warnings"]))
+
+
 class TestNormalizeDinner(unittest.TestCase):
 
     def test_simple_portions_fallback(self):
