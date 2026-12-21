@@ -800,3 +800,14 @@ expander 是 `<details>`，一搜五个 tab 的匹配块全展开；命中还可
 - 原因：`st.set_page_config(page_icon=…)` 是前端连上 websocket 之后用 JS 换的；首次 HTML 里写死的是 Streamlit 自带 `./favicon.png` 与 `<title>Streamlit</title>`。移动端这些界面只认首次 HTML 声明的、足够大的图标，于是退回字母。
 - 修法：`scripts/patch_streamlit_static.py` 直接改 `.venv` 里 Streamlit 的 `static/favicon.png`（换成 `assets/mimi/favicon.png`，256×256，原图留作 `favicon.streamlit.png`）和 `static/index.html`（加 `icon`/`apple-touch-icon`/`apple-mobile-web-app-title`，title 改喵喵亭；幂等，标记 `<!-- mimi-icon -->`）。**升级 Streamlit 后要重跑**。手机端 Chrome 图标缓存很顽固，可能要清该站点数据或重新加主屏幕。
 - **iPhone 加主屏幕仍是「喵」字（同日）**：页面标题对了、图标还是字母，说明图标那次请求没带 Access 的 cookie（系统另开的请求），拿到的是登录页。处理：Cloudflare Access 新建应用「diet icon bypass」，目标 `diet.nyannyantei.us/mimi-icon.png`，策略「mimi-icon public」= Bypass / Everyone。只公开这一张图；`curl -I` 验证图标 200 image/png、首页仍 302 到登录。以后换图标名字要同步改这个应用的路径。
+
+### 66. 「饮食记录」早午餐可以在常规基础上改（2026-12-21）
+
+- 需求：常规早餐是 13 样（杂粮粥 10 样 + 鸡蛋 + 牛奶 + 黑咖啡），但偶尔少吃一样、换一样、多加一样（「今天没吃鸡蛋，加了 100 克盐水鸭」）。原来早午餐只有 keep / default / skip / replace 四种 op，这句话只能按 replace 处理，粥和咖啡都丢了。
+- 解析：breakfast / lunch 加第五种 op `modify`，字段 `remove: [口语词]` + `add: [item]`，`items` 留空。prompt 里新增【常规早餐 / 常规午餐】块（按口语组件分行、带克数，由 `_usual_block()` 从表生成），让模型知道 remove 该叫什么、「X 换成 Y」沿用 X 的克数、「鸡蛋吃了两个」= add 鸡蛋 110 g（同名覆盖）。模型只给 remove/add 没给 op → 推断为 modify；modify 下误填 items 当 add；remove 和 add 都空 → keep + 警告。
+- 口语组件表 `utils/meal_defaults.py`：`BFST_COMPONENTS`（杂粮粥 = 10 样、咖啡 = 黑咖啡 + 牛奶、鸡蛋、牛奶）、`LUNCH_COMPONENTS`（可可饮 = 牛奶 + 可可粉、坚果），加别名（粥/拿铁/欧蕾/蛋/水煮蛋…）。**「没喝咖啡」连牛奶一起去**：她的咖啡必定是欧蕾，用户 2026-12-21 定的。说「黑咖啡」只去那一行（食材名精确匹配优先于组件）。匹配顺序：别名 → 组件名 → `canonical()` 同名食材 → 包含关系。匹配不到不猜，写进 notes「早餐里没有「X」，没法去掉」。
+- 合并 `merge_day`：底子 = 当天已有的自定义清单（有就改那份，「早餐吃了包子」之后「还加了个蛋」），否则常规；之前记为没吃也按常规起、留 note。结果**存成普通自定义清单**（`mode: custom`），不新增 mode：DB、`save_daily_log`、`day_from_log`、历史回放一行没改。全去掉 → 记为没吃。remove 全部对不上且没有 add → 这餐不动。
+- 显示：确认卡「🌅 早餐（常规基础上改）：− 鸡蛋 · + 盐水鸭 100 g」（`describe_delta`）；首页「目前记了」和历史记录对着常规做差显示（`describe_vs_default`：「常规 − 鸡蛋 + 盐水鸭 100 g」，整个组件都没了折回组件名，按常规顺序排），常规里不到一半在时才退回列整张清单。
+- 搬家：`_BFST_INGS/_LUNCH_INGS/_BFST_DETAIL/_LUNCH_DETAIL` 从 `views/nutrition/engine.py` 搬到 `utils/meal_defaults.py`（纯模块），engine 原名再导出——`day_merge` 不能 import engine（engine import 了 day_merge，会循环，而且 day_merge 不许碰 streamlit）。
+- 测试：`tests/test_meal_defaults.py`（19）、`test_day_delta.py` +10（含第四个 few-shot 例子）、`test_day_merge.py` +9；全量 316。`apptest_log.py` 加第 6 个用例（修改常规 → 存成 13 样自定义 → 再说「没喝咖啡」在那份上继续改成 11 样，首页摘要显示 常规 − 鸡蛋、咖啡 + 盐水鸭）。线上真调 Gemini 两句：「早餐没吃鸡蛋，加了 100 克盐水鸭，咖啡照常喝了」「早上粥没喝，鸡蛋吃了两个，牛奶换成燕麦奶」都解析对（后者 − 粥、牛奶 · + 鸡蛋 110 g、燕麦奶 150 g ❓）。
+- 没做：「一句话记一天」（全日营养 tab 的旧入口）不认 modify，照旧。

@@ -12,6 +12,7 @@ from utils.cache import (
     get_all_inventory_cached as get_all_inventory,
 )
 from utils.day_merge import day_from_log, describe_extras, expand_leftovers, expand_simple
+from utils.meal_defaults import describe_vs_default
 from utils.nutrition_lookup import lookup_ingredient, to_grams
 
 from .settings import _SATFAT_ENERGY_LIMIT, get_fruits_list, remember_new_fruits
@@ -78,7 +79,14 @@ def _log_meal_sources(log: dict) -> list:
             continue
         # Say which it was. A bare "早餐" tells you nothing you didn't already
         # know — the whole point of opening a day is seeing what was eaten.
-        label = f"{icon} {'常规' if mode != 'custom' else '自定义'}{meal}"
+        # A custom list that is the usual one give or take a few lines (the
+        # 「饮食记录」 modify op stores it that way) reads as 「早餐（常规 − 鸡蛋 +
+        # 盐水鸭 100 g）」 rather than as twelve ingredients.
+        if mode == "custom":
+            short = describe_vs_default(col, ings)
+            label = f"{icon} {meal}（{short}）" if short else f"{icon} 自定义{meal}"
+        else:
+            label = f"{icon} 常规{meal}"
         out.append((label, ings, 1.0))
 
     # Everything below the two fixed meals is read through day_from_log — the

@@ -391,8 +391,12 @@ def plan_prefill(parsed: dict, current: dict) -> tuple:
 # a contract with ``merge_day`` — do not rename)::
 #
 #   date       : "YYYY-MM-DD" | None            (None = today)
-#   breakfast  : {"op": keep|default|skip|replace, "items": [item]}
+#   breakfast  : {"op": keep|default|skip|replace|modify, "items": [item],
+#                 "remove": [str], "add": [item]}
 #   lunch      : same as breakfast
+#                 (modify = 在常规基础上改: `remove` are spoken words — 鸡蛋 / 咖啡 /
+#                 粥 — resolved against utils.meal_defaults by merge_day; `add` are
+#                 items; `items` is only for replace)
 #   dinner     : {"op": keep|replace|append, "plan": bool, "recipes": [str],
 #                 "addon": [item], "solo": [item],
 #                 "simple":   [{"name", "portions", "extras": [item], "estimated"}],
@@ -414,8 +418,8 @@ DELTA_PAST_DAYS = 60     # how far back a sentence may refer
 DELTA_FUTURE_DAYS = 7    # 「明天中午打算…」 is allowed, a month ahead is not
 
 _DELTA_OPS = {
-    "breakfast": ("keep", "default", "skip", "replace"),
-    "lunch":     ("keep", "default", "skip", "replace"),
+    "breakfast": ("keep", "default", "skip", "replace", "modify"),
+    "lunch":     ("keep", "default", "skip", "replace", "modify"),
     "dinner":    ("keep", "replace", "append"),
     "snack":     ("keep", "replace", "append"),
     "fruits":    ("keep", "replace"),
@@ -426,7 +430,8 @@ _DELTA_INFERRED_OP = {"breakfast": "replace", "lunch": "replace", "dinner": "app
                       "snack": "append", "fruits": "replace", "staple": "replace"}
 _DELTA_ZH = {"breakfast": "早餐", "lunch": "午餐", "dinner": "晚餐",
              "snack": "零食", "fruits": "水果", "staple": "主食"}
-_OP_ZH = {"keep": "保持", "default": "照常", "skip": "没吃", "replace": "改成", "append": "追加"}
+_OP_ZH = {"keep": "保持", "default": "照常", "skip": "没吃", "replace": "改成", "append": "追加",
+          "modify": "常规基础上改"}
 
 _WEEKDAY_ZH = "一二三四五六日"
 
@@ -559,8 +564,9 @@ def _today_block(today: date) -> str:
 
 _DELTA_SKELETON = """{
   "date": "YYYY-MM-DD 或 null",
-  "breakfast": {"op": "keep|default|skip|replace", "items": [{"name": "…", "grams": 0, "estimated": true}]},
-  "lunch":     {"op": "keep|default|skip|replace", "items": []},
+  "breakfast": {"op": "keep|default|skip|replace|modify", "items": [{"name": "…", "grams": 0, "estimated": true}],
+                "remove": ["鸡蛋"], "add": []},
+  "lunch":     {"op": "keep|default|skip|replace|modify", "items": [], "remove": [], "add": []},
   "dinner":    {"op": "keep|replace|append", "plan": false, "recipes": ["菜名"],
                 "addon": [], "solo": [],
                 "simple":   [{"name": "生菜", "portions": 1, "extras": [{"name": "酱油", "grams": 5, "estimated": true}], "estimated": false}],
@@ -586,6 +592,9 @@ _DELTA_PROMPT = """你是家庭饮食记录助手。用户随时用一两句话�
 【库存里的食材叫法（simple.name 与各 item.name 尽量用这里的写法，例如写「干香菇」而不是「香菇」）】
 [[INVENTORY]]
 
+【常规早餐 / 常规午餐（「照常」就是这些；「没吃鸡蛋」「没喝咖啡」这类只改其中一样的说法用 modify）】
+[[USUAL]]
+
 ━━━━━━━━━━━━━━━━━━━━━━━━━━
 【规则】
 1. date：这句话记的是哪一天，输出 "YYYY-MM-DD"。按上面的日期表把「昨天 / 前天 / 大前天 / 明天 / 周X / 星期X / N 号 / N 月 N 日」
@@ -596,6 +605,12 @@ _DELTA_PROMPT = """你是家庭饮食记录助手。用户随时用一两句话�
    - default = 「早饭照常」「午饭跟平时一样」「老样子」→ 只有 breakfast / lunch 用
    - skip    = 「没吃早饭」「中午没吃」「不吃主食」→ breakfast / lunch / staple 用
    - replace = 「改成」「其实是」「换成」，以及**直接陈述吃了什么**（「午餐外食牛肉面」「昨晚吃了剩菜」）
+   - modify  = 常规照旧、只动其中一两样 → 只有 breakfast / lunch 用：「早餐没吃鸡蛋」「没喝咖啡」「粥没喝」
+     「牛奶换成燕麦奶」「早上多加了 100 克盐水鸭」「鸡蛋吃了两个」「早餐只喝了咖啡」。
+     remove 填常规里要去掉的东西，用口语里的叫法即可（"鸡蛋" / "咖啡" / "粥" / "牛奶" / "坚果"）；
+     add 填加上的 item；「X 换成 Y」= remove X + add Y，Y 没说克数就沿用 X 的常规克数（estimated=true）；
+     「鸡蛋吃了两个」= add 鸡蛋 110 g（同名会覆盖常规那份）；「只喝了咖啡」= remove 其余（"粥"、"鸡蛋"）。
+     modify 时 items 留空。整餐没吃是 skip，整餐换成别的是 replace，不要混。
    - append  = 「又吃了」「再加」「还吃了」「另外加了」→ 只有 dinner / snack 用
 4. item = {"name", "grams", "estimated"}：用户说了克数/毫升 → 原样填，estimated=false（1 ml 按 1 g）；
    只说「一碗 / 一个 / 一袋」→ 按常见份量估克重，estimated=true（一碗面约 500 g，一个包子约 80 g，一个鸡蛋约 55 g，
@@ -644,6 +659,15 @@ _DELTA_PROMPT = """你是家庭饮食记录助手。用户随时用一两句话�
  "snack": {"op": "append", "items": [{"name": "薯片", "grams": 50, "estimated": false}]},
  "fruits": {"op": "keep", "names": [], "g_each": null}, "staple": {"op": "keep", "items": []}}
 
+原话：早餐没吃鸡蛋，加了 100 克盐水鸭，咖啡照常喝了
+输出：
+{"date": null,
+ "breakfast": {"op": "modify", "items": [], "remove": ["鸡蛋"],
+               "add": [{"name": "盐水鸭", "grams": 100, "estimated": false}]},
+ "lunch": {"op": "keep", "items": [], "remove": [], "add": []},
+ "dinner": {"op": "keep", "plan": false, "recipes": [], "addon": [], "solo": [], "simple": [], "leftover": []},
+ "snack": {"op": "keep", "items": []}, "fruits": {"op": "keep", "names": [], "g_each": null}, "staple": {"op": "keep", "items": []}}
+
 原话：今天没吃早饭，晚餐按规划
 输出：
 {"date": null,
@@ -660,6 +684,25 @@ _DELTA_PROMPT = """你是家庭饮食记录助手。用户随时用一两句话�
 """
 
 
+def _usual_block() -> str:
+    """常规早午餐, 按口语组件分行, 带克数 — 让模型知道 remove 该叫什么、换东西时沿用多少克。"""
+    from utils.meal_defaults import BFST_INGS, LUNCH_INGS, BFST_COMPONENTS, LUNCH_COMPONENTS, MEAL_ZH
+    lines = []
+    for meal, ings, comps in (("breakfast", BFST_INGS, BFST_COMPONENTS), ("lunch", LUNCH_INGS, LUNCH_COMPONENTS)):
+        by_name = {i["name"]: i for i in ings}
+        seen: set = set()
+        parts = []
+        for comp, names in comps.items():
+            names = [n for n in names if n in by_name and n not in seen]
+            if not names:
+                continue
+            seen.update(names)
+            inner = "、".join(f"{n} {by_name[n]['amount']:g} g" for n in names)
+            parts.append(f"「{comp}」= {inner}" if len(names) > 1 or names[0] != comp else f"「{comp}」{by_name[comp]['amount']:g} g")
+        lines.append(f"常规{MEAL_ZH[meal]}：" + "；".join(parts))
+    return "\n".join(lines)
+
+
 def _build_delta_prompt(text: str, today: date, known_fruits, recent_recipe_names, inventory_names) -> str:
     def _join(lst):
         return "、".join(str(x) for x in (lst or []) if str(x).strip()) or "（无）"
@@ -670,6 +713,7 @@ def _build_delta_prompt(text: str, today: date, known_fruits, recent_recipe_name
             .replace("[[FRUITS]]", _join(known_fruits))
             .replace("[[RECIPES]]", _join(recent_recipe_names))
             .replace("[[INVENTORY]]", _join(inventory_names))
+            .replace("[[USUAL]]", _usual_block())
             .replace("[[SKELETON]]", _DELTA_SKELETON)
             .replace("[[RAW]]", (text or "").strip()))
 
@@ -768,16 +812,34 @@ def normalize_delta(raw: dict, *, today: date, text: Optional[str] = None) -> di
     # ── breakfast / lunch ──
     def _meal(key: str) -> dict:
         sec = _section(key)
-        items = _items(sec.get("items"), _DELTA_ZH[key])
-        op = _op(sec, key, bool(sec.get("items")))
-        if op != "replace":
+        zh = _DELTA_ZH[key]
+        items = _items(sec.get("items"), zh)
+        remove = _names(sec.get("remove"))
+        add = _items(sec.get("add"), zh)
+        has_edit = bool(sec.get("remove")) or bool(sec.get("add"))
+        if (sec.get("op") in (None, "")) and has_edit and not sec.get("items"):
+            # remove/add filled, op forgotten: that is a modify, not a replace
+            warnings.append(f"{zh}：模型没给 op，按「{_OP_ZH['modify']}」处理")
+            op = "modify"
+        else:
+            op = _op(sec, key, bool(sec.get("items")) or has_edit)
+        if op == "modify":
+            # Lenient: things the model put under `items` on a modify are additions.
+            add = add + [it for it in items if it not in add]
             items = []
-        elif not items:
-            # A replace with nothing in it would record the meal as "custom,
-            # empty" — i.e. eaten nothing — which is never what was said.
-            warnings.append(f"{_DELTA_ZH[key]}：说了吃了什么，但没读出一样带克数的食物，这一餐先不动")
-            op = "keep"
-        return {"op": op, "items": items}
+            if not remove and not add:
+                warnings.append(f"{zh}：说要在常规上改，但没读出去掉或加上什么，这一餐先不动")
+                op = "keep"
+        elif op == "replace":
+            remove, add = [], []
+            if not items:
+                # A replace with nothing in it would record the meal as "custom,
+                # empty" — i.e. eaten nothing — which is never what was said.
+                warnings.append(f"{zh}：说了吃了什么，但没读出一样带克数的食物，这一餐先不动")
+                op = "keep"
+        else:
+            items, remove, add = [], [], []
+        return {"op": op, "items": items, "remove": remove, "add": add}
 
     out: dict = {"date": None, "breakfast": _meal("breakfast"), "lunch": _meal("lunch")}
 
@@ -930,6 +992,13 @@ def describe_delta(delta: dict, *, today: date) -> list:
             lines.append(f"{emoji} {zh}（照常）")
         elif op == "skip":
             lines.append(f"{emoji} {zh}（没吃）")
+        elif op == "modify":
+            bits = []
+            if sec.get("remove"):
+                bits.append("− " + "、".join(sec["remove"]))
+            if sec.get("add"):
+                bits.append("+ " + _delta_items_str(sec["add"]))
+            lines.append(f"{emoji} {zh}（常规基础上改）：{' · '.join(bits)}")
         else:
             lines.append(f"{emoji} {zh}（改成）：{_delta_items_str(sec.get('items') or [])}")
 

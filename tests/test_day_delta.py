@@ -31,8 +31,8 @@ def _keep_all(**over):
     """A fully-keep delta, with sections overridden by keyword."""
     d = {
         "date": None,
-        "breakfast": {"op": "keep", "items": []},
-        "lunch": {"op": "keep", "items": []},
+        "breakfast": {"op": "keep", "items": [], "remove": [], "add": []},
+        "lunch": {"op": "keep", "items": [], "remove": [], "add": []},
         "dinner": {"op": "keep", "plan": False, "recipes": [], "addon": [], "solo": [],
                    "simple": [], "leftover": []},
         "snack": {"op": "keep", "items": []},
@@ -40,6 +40,9 @@ def _keep_all(**over):
         "staple": {"op": "keep", "items": []},
         "_warnings": [],
     }
+    for k in ("breakfast", "lunch"):
+        if k in over:                       # tests may still write the short form
+            over[k] = {"items": [], "remove": [], "add": [], **over[k]}
     d.update(over)
     return d
 
@@ -68,7 +71,7 @@ class TestNormalizeShape(unittest.TestCase):
 
     def test_unknown_op_falls_back_to_keep_with_warning(self):
         out = normalize_delta({"lunch": {"op": "eaten_out", "items": [_it("面", 500)]}}, today=T)
-        self.assertEqual(out["lunch"], {"op": "keep", "items": []})
+        self.assertEqual(out["lunch"], {"op": "keep", "items": [], "remove": [], "add": []})
         self.assertTrue(any("eaten_out" in w for w in out["_warnings"]))
 
     def test_op_not_allowed_for_that_section_is_keep(self):
@@ -148,11 +151,89 @@ class TestNormalizeItems(unittest.TestCase):
         # An empty replace would record the meal as "custom, nothing" — eaten
         # nothing — which is never what was said; leave the meal alone instead.
         out = normalize_delta({"lunch": {"op": "replace", "items": [_it("面", "多")]}}, today=T)
-        self.assertEqual(out["lunch"], {"op": "keep", "items": []})
+        self.assertEqual(out["lunch"], {"op": "keep", "items": [], "remove": [], "add": []})
         self.assertTrue(any("没读出一样带克数" in w for w in out["_warnings"]))
 
 
 # ── normalize_delta: dinner sub-buckets ────────────────────────
+
+class TestNormalizeModify(unittest.TestCase):
+    """modify = 在常规基础上改: `remove` words + `add` items, `items` empty."""
+
+    def test_modify_keeps_remove_and_add(self):
+        out = normalize_delta({"breakfast": {"op": "modify", "remove": ["鸡蛋", " ", "鸡蛋"],
+                                             "add": [_it("盐水鸭", 100)]}}, today=T)
+        self.assertEqual(out["breakfast"], {"op": "modify", "items": [],
+                                            "remove": ["鸡蛋"], "add": [_it("盐水鸭", 100.0)]})
+        self.assertEqual(out["_warnings"], [])
+
+    def test_remove_and_add_are_wiped_on_other_ops(self):
+        out = normalize_delta({"breakfast": {"op": "replace", "items": [_it("包子", 160)],
+                                             "remove": ["鸡蛋"], "add": [_it("x", 1)]},
+                               "lunch": {"op": "skip", "remove": ["坚果"]}}, today=T)
+        self.assertEqual(out["breakfast"], {"op": "replace", "items": [_it("包子", 160.0)],
+                                            "remove": [], "add": []})
+        self.assertEqual(out["lunch"], {"op": "skip", "items": [], "remove": [], "add": []})
+
+    def test_items_on_a_modify_count_as_additions(self):
+        out = normalize_delta({"lunch": {"op": "modify", "remove": ["坚果"],
+                                         "items": [_it("鸡胸", 100)]}}, today=T)
+        self.assertEqual(out["lunch"], {"op": "modify", "items": [], "remove": ["坚果"],
+                                        "add": [_it("鸡胸", 100.0)]})
+
+    def test_missing_op_with_only_remove_or_add_is_modify(self):
+        out = normalize_delta({"breakfast": {"remove": ["咖啡"]}}, today=T)
+        self.assertEqual(out["breakfast"]["op"], "modify")
+        self.assertEqual(out["breakfast"]["remove"], ["咖啡"])
+        self.assertIn("早餐：模型没给 op，按「常规基础上改」处理", out["_warnings"])
+        out = normalize_delta({"lunch": {"add": [_it("鸡胸", 100)]}}, today=T)
+        self.assertEqual(out["lunch"]["op"], "modify")
+
+    def test_missing_op_with_items_is_still_replace(self):
+        out = normalize_delta({"breakfast": {"items": [_it("包子", 160)]}}, today=T)
+        self.assertEqual(out["breakfast"]["op"], "replace")
+
+    def test_modify_with_nothing_usable_falls_back_to_keep(self):
+        out = normalize_delta({"breakfast": {"op": "modify", "remove": [],
+                                             "add": [{"name": "鸭", "grams": None}]}}, today=T)
+        self.assertEqual(out["breakfast"], {"op": "keep", "items": [], "remove": [], "add": []})
+        self.assertTrue(any("先不动" in w for w in out["_warnings"]))
+
+    def test_modify_not_allowed_on_other_sections(self):
+        out = normalize_delta({"snack": {"op": "modify", "items": [_it("薯片", 50)]}}, today=T)
+        self.assertEqual(out["snack"]["op"], "keep")
+
+    def test_describe_modify(self):
+        d = _keep_all(breakfast={"op": "modify", "remove": ["鸡蛋", "咖啡"],
+                                 "add": [_it("盐水鸭", 100.0), _it("燕麦奶", 150.0, True)]})
+        self.assertEqual(describe_delta(d, today=T)[1],
+                         "🌅 早餐（常规基础上改）：− 鸡蛋、咖啡 · + 盐水鸭 100 g、燕麦奶 150 g ❓")
+        d = _keep_all(lunch={"op": "modify", "remove": ["坚果"], "add": []})
+        self.assertEqual(describe_delta(d, today=T)[1], "☀️ 午餐（常规基础上改）：− 坚果")
+
+    def test_prompt_lists_the_usual_meals(self):
+        p = dp._build_delta_prompt("早餐没吃鸡蛋", T, [], [], [])
+        for needle in ("常规早餐：", "「咖啡」= 黑咖啡 240 g、牛奶 150 g", "「鸡蛋」60 g",
+                       "常规午餐：", "「坚果」= 混合坚果 10 g", '"op": "modify"', "modify  ="):
+            self.assertIn(needle, p)
+
+    def test_few_shot_modify_example(self):
+        """「早餐没吃鸡蛋，加了 100 克盐水鸭，咖啡照常喝了」"""
+        model = {"date": None,
+                 "breakfast": {"op": "modify", "items": [], "remove": ["鸡蛋"],
+                               "add": [{"name": "盐水鸭", "grams": 100, "estimated": False}]},
+                 "lunch": {"op": "keep", "items": [], "remove": [], "add": []},
+                 "dinner": {"op": "keep", "plan": False, "recipes": [], "addon": [], "solo": [],
+                            "simple": [], "leftover": []},
+                 "snack": {"op": "keep", "items": []},
+                 "fruits": {"op": "keep", "names": [], "g_each": None},
+                 "staple": {"op": "keep", "items": []}}
+        out = normalize_delta(model, today=T, text="早餐没吃鸡蛋，加了 100 克盐水鸭，咖啡照常喝了")
+        self.assertEqual(out, _keep_all(breakfast={"op": "modify", "remove": ["鸡蛋"],
+                                                   "add": [_it("盐水鸭", 100.0)]}))
+        self.assertEqual(describe_delta(out, today=T),
+                         ["📅 今天（12-15）", "🌅 早餐（常规基础上改）：− 鸡蛋 · + 盐水鸭 100 g"])
+
 
 class TestNormalizeDinner(unittest.TestCase):
 

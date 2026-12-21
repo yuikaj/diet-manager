@@ -245,6 +245,80 @@ class TestMergeOps(unittest.TestCase):
         self.assertEqual(out["staple_ings"], [_ing("馒头", 120)])
 
 
+class TestMergeModify(unittest.TestCase):
+    """modify: usual list (or the current custom one) minus `remove` plus `add`."""
+
+    def _names(self, out, key="bfst_custom_ings"):
+        return [i["name"] for i in out[key]]
+
+    def test_modify_from_usual_removes_and_adds(self):
+        out = _merge(empty_day(), {"breakfast": {"op": "modify", "remove": ["鸡蛋"],
+                                                 "add": [_item("盐水鸭", 100)]}})
+        self.assertFalse(out["bfst_skip"])
+        names = self._names(out)
+        self.assertNotIn("鸡蛋", names)
+        self.assertEqual(names[-3:], ["牛奶", "黑咖啡", "盐水鸭"])
+        self.assertEqual(len(names), 13)                    # 13 − 1 + 1
+        self.assertEqual(out["bfst_custom_ings"][-1],
+                         {"name": "盐水鸭", "amount": 100.0, "unit": "g", "intake_ratio": 1.0})
+        self.assertEqual(out["notes"], [])
+
+    def test_coffee_takes_the_milk_with_it(self):
+        out = _merge(empty_day(), {"breakfast": {"op": "modify", "remove": ["咖啡"]}})
+        names = self._names(out)
+        self.assertNotIn("黑咖啡", names)
+        self.assertNotIn("牛奶", names)
+        self.assertEqual(len(names), 11)
+
+    def test_modify_edits_an_existing_custom_list(self):
+        day = dict(empty_day(), bfst_custom_ings=[_ing("包子", 160), _ing("豆浆", 250)])
+        out = _merge(day, {"breakfast": {"op": "modify", "remove": ["豆浆"],
+                                         "add": [_item("鸡蛋", 55, True)]}})
+        self.assertEqual(self._names(out), ["包子", "鸡蛋"])
+        self.assertTrue(out["bfst_custom_ings"][1]["estimated"])
+
+    def test_modify_after_skip_starts_from_usual_and_notes_it(self):
+        day = dict(empty_day(), bfst_skip=True)
+        out = _merge(day, {"breakfast": {"op": "modify", "remove": ["粥", "鸡蛋"]}})
+        self.assertFalse(out["bfst_skip"])
+        self.assertEqual(self._names(out), ["牛奶", "黑咖啡"])
+        self.assertTrue(any("之前记为没吃" in n for n in out["notes"]))
+
+    def test_same_name_add_replaces_the_usual_amount(self):
+        out = _merge(empty_day(), {"breakfast": {"op": "modify", "add": [_item("鸡蛋", 110)]}})
+        eggs = [i for i in out["bfst_custom_ings"] if i["name"] == "鸡蛋"]
+        self.assertEqual([e["amount"] for e in eggs], [110.0])
+        self.assertEqual(len(out["bfst_custom_ings"]), 13)
+
+    def test_unmatched_remove_is_a_note_not_a_change(self):
+        out = _merge(empty_day(), {"breakfast": {"op": "modify", "remove": ["火星菜"]}})
+        self.assertEqual(_strip(out), empty_day())          # nothing resolved → untouched
+        self.assertEqual(out["notes"], ["早餐里没有「火星菜」，没法去掉"])
+        out = _merge(empty_day(), {"lunch": {"op": "modify", "remove": ["火星菜", "坚果"]}})
+        self.assertEqual(self._names(out, "lunch_custom_ings"), ["牛奶", "可可粉"])
+        self.assertEqual(out["notes"], ["午餐里没有「火星菜」，没法去掉"])
+
+    def test_removing_everything_is_a_skip(self):
+        out = _merge(empty_day(), {"lunch": {"op": "modify", "remove": ["可可", "坚果"]}})
+        self.assertEqual((out["lunch_skip"], out["lunch_custom_ings"]), (True, []))
+        self.assertTrue(any("全去掉了" in n for n in out["notes"]))
+
+    def test_modify_does_not_touch_the_other_meal(self):
+        day = dict(empty_day(), lunch_skip=True)
+        out = _merge(day, {"breakfast": {"op": "modify", "remove": ["鸡蛋"]}})
+        self.assertTrue(out["lunch_skip"])
+
+    def test_modify_result_round_trips_through_the_row(self):
+        """Stored as a plain custom list: day_from_log reads it back unchanged."""
+        from utils.day_merge import day_from_log
+        out = _merge(empty_day(), {"breakfast": {"op": "modify", "remove": ["鸡蛋"],
+                                                 "add": [_item("盐水鸭", 100)]}})
+        blob = json.dumps({"mode": "custom", "custom": out["bfst_custom_ings"]})
+        back = day_from_log({"breakfast": blob})
+        self.assertEqual(back["bfst_custom_ings"], out["bfst_custom_ings"])
+        self.assertFalse(back["bfst_skip"])
+
+
 class TestMergeDinner(unittest.TestCase):
     def test_replace_resolves_names_and_plan(self):
         day = empty_day(); day["rids"] = ["r_xf"]; day["solo_ings"] = [_ing("旧", 1)]

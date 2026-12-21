@@ -15,6 +15,12 @@ from datetime import datetime
 from db.inventory import get_all_inventory
 from db.recipes import get_ingredients, get_recipe
 from utils.day_merge import expand_leftovers, expand_simple, stored_extra_buckets
+# 常规早午餐清单（含口语组件表、「在常规基础上改」）住在 utils/meal_defaults.py —
+# pure, so day_merge can import it too. Re-exported here under the old names.
+from utils.meal_defaults import (
+    BFST_DETAIL as _BFST_DETAIL, BFST_INGS as _BFST_INGS,
+    LUNCH_DETAIL as _LUNCH_DETAIL, LUNCH_INGS as _LUNCH_INGS,
+)
 from utils.nutrition_lookup import calc_nutrition_with_breakdown
 
 from .settings import (
@@ -149,57 +155,6 @@ def recipe_ings_for_two(recipe_id: str, recipe: Optional[dict] = None) -> list:
 
 # Short alias used inside this module.
 _recipe_ings = recipe_ings_for_two
-
-# Per-person fixed nutrition — default breakfast (PRD estimate)
-# Default breakfast/lunch as real ingredient lists rather than a hardcoded
-# nutrient dict. The old dict was a rough PRD-era estimate and its micronutrients
-# were badly wrong — vitA 60µg against an actual ~640µg (南瓜+红薯 are dense
-# β-carotene sources) and magnesium 80mg against ~270mg (火麻仁 alone is
-# 700mg/100g). That single dict was the main reason 维A/镁 looked permanently
-# deficient on the DRI heatmap. Going through lookup_ingredient() instead means
-# these track the ingredient database as it improves, and show up in 食材明细.
-_BFST_INGS = [
-    {"name": "干杂豆",   "amount": 35,  "unit": "g", "intake_ratio": 1.0},
-    {"name": "钢切燕麦", "amount": 25,  "unit": "g", "intake_ratio": 1.0},
-    {"name": "三色藜麦", "amount": 15,  "unit": "g", "intake_ratio": 1.0},
-    {"name": "南瓜",     "amount": 40,  "unit": "g", "intake_ratio": 1.0},
-    # The second tuber rotates day to day, so it is carried as a third of each
-    # rather than as whichever one got written down. This is deliberately wrong
-    # on any single day and right across the week — the opposite trade from the
-    # old fixed 红薯 40g, which was wrong every day.
-    #
-    # None of the three is an orange-fleshed sweet potato, and 维A is the whole
-    # reason that matters: the 709 µg/100g on 红薯 is β-carotene, which the
-    # white-fleshed variety eaten here does not have, the purple one colours with
-    # anthocyanin instead, and 山药 carries 7. Writing 红薯 40g credited ~280 µg
-    # of 维A a day that was never eaten. What remains comes from 南瓜, 鸡蛋 and —
-    # mostly, by sheer volume — the fortified milk.
-    {"name": "白芯红薯",   "amount": 13, "unit": "g", "intake_ratio": 1.0},
-    {"name": "夏威夷紫薯", "amount": 13, "unit": "g", "intake_ratio": 1.0},
-    {"name": "山药",       "amount": 13, "unit": "g", "intake_ratio": 1.0},
-    {"name": "奇亚籽",   "amount": 7.5, "unit": "g", "intake_ratio": 1.0},
-    {"name": "火麻仁",   "amount": 7.5, "unit": "g", "intake_ratio": 1.0},
-    {"name": "燕麦麸皮", "amount": 10,  "unit": "g", "intake_ratio": 1.0},
-    {"name": "鸡蛋",     "amount": 60,  "unit": "g", "intake_ratio": 1.0},
-    {"name": "牛奶",     "amount": 150, "unit": "g", "intake_ratio": 1.0},
-    {"name": "黑咖啡",   "amount": 240, "unit": "g", "intake_ratio": 1.0},
-]
-_BFST_DETAIL = [
-    "杂粮粥：干杂豆 35g · 钢切燕麦 25g · 三色藜麦 15g · 南瓜 40g · 块茎 40g（白芯红薯/紫薯/山药轮换，按各 13g 计）"
-    " · 奇亚籽 7.5g · 火麻仁 7.5g · 燕麦麸皮 10g",
-    "水煮鸡蛋（大）1 个 ~60g",
-    "欧蕾：黑咖啡 240ml + 2% 超滤牛奶 150ml",
-]
-
-_LUNCH_INGS = [
-    {"name": "牛奶",       "amount": 300, "unit": "g", "intake_ratio": 1.0},
-    {"name": "可可粉",     "amount": 10,  "unit": "g", "intake_ratio": 1.0},
-    {"name": "混合坚果",   "amount": 10,  "unit": "g", "intake_ratio": 1.0},
-]
-_LUNCH_DETAIL = [
-    "高蛋白可可饮：2% 超滤牛奶 300ml + 未碱化可可粉 10g",
-    "混合坚果 10g",
-]
 
 _NUTR_KEYS = [
     "kcal", "protein", "fat", "carbs", "sodium", "fiber",

@@ -177,3 +177,51 @@ class LogPageFlow(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class LogPageModify(unittest.TestCase):
+    """「早餐没吃鸡蛋，加了 100 克盐水鸭」: modify = 常规 − 鸡蛋 + 盐水鸭, stored as a
+    custom list; the card and 「今天到现在」 say it the short way (decisions §66)."""
+
+    def test_6_modify_breakfast_from_usual(self):
+        raw = {"date": None,
+               "breakfast": {"op": "modify", "items": [], "remove": ["鸡蛋"],
+                             "add": [{"name": "盐水鸭", "grams": 100, "estimated": False}]}}
+        at = _at(); at.run()
+        with patch("utils.day_parser._call_gemini_json", return_value=raw):
+            at.text_area(key="log_txt").set_value("早餐没吃鸡蛋，加了 100 克盐水鸭")
+            at.button(key="log_parse").click().run()
+        self.assertEqual([e.value for e in at.exception], [])
+        self.assertTrue(_btn(at, "log_ok"), "confirm card missing")
+        md = " ".join(m.value for m in at.markdown)
+        self.assertIn("早餐（常规基础上改）：− 鸡蛋 · + 盐水鸭 100 g", md)
+
+        at.button(key="log_ok").click().run()
+        self.assertEqual([e.value for e in at.exception], [])
+        with _db() as c:
+            log = c.execute("select * from daily_logs where date=?", (TODAY,)).fetchone()
+        bf = json.loads(log["breakfast"])
+        names = [i["name"] for i in bf["custom"]]
+        self.assertEqual(bf["mode"], "custom")
+        self.assertNotIn("鸡蛋", names)
+        self.assertEqual(names[-3:], ["牛奶", "黑咖啡", "盐水鸭"])
+        self.assertEqual(len(names), 13)
+        # 「今天到现在」 reads it back as 常规±, not as thirteen lines
+        md = " ".join(m.value for m in at.markdown)
+        self.assertIn("🌅 早餐：常规 − 鸡蛋 + 盐水鸭 100 g", md)
+
+        # second sentence edits the same custom list: coffee takes the milk with it
+        raw2 = {"date": None, "breakfast": {"op": "modify", "remove": ["咖啡"], "add": []}}
+        with patch("utils.day_parser._call_gemini_json", return_value=raw2):
+            at.text_area(key="log_txt").set_value("早上没喝咖啡")
+            at.button(key="log_parse").click().run()
+        self.assertTrue(_btn(at, "log_ok"))
+        at.button(key="log_ok").click().run()
+        self.assertEqual([e.value for e in at.exception], [])
+        with _db() as c:
+            log = c.execute("select * from daily_logs where date=?", (TODAY,)).fetchone()
+        names = [i["name"] for i in json.loads(log["breakfast"])["custom"]]
+        self.assertEqual(len(names), 11)
+        self.assertTrue("黑咖啡" not in names and "牛奶" not in names and "盐水鸭" in names)
+        md = " ".join(m.value for m in at.markdown)
+        self.assertIn("🌅 早餐：常规 − 鸡蛋、咖啡 + 盐水鸭 100 g", md)

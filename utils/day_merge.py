@@ -41,6 +41,7 @@ from datetime import datetime
 from typing import Callable, Optional
 
 from utils.inventory_state import canonical
+from utils.meal_defaults import MEAL_ZH, modify_meal
 
 # Fallback grams for one 份 of a simple dish whose name is not in the inventory
 # at all (so there is no row, no category, no portion_weight_g to go by).
@@ -53,7 +54,7 @@ DAY_KEYS = (
     "staple_ings", "simple_ings", "leftovers",
 )
 
-_MEAL_OPS   = {"keep", "default", "skip", "replace"}
+_MEAL_OPS   = {"keep", "default", "skip", "replace", "modify"}
 _DINNER_OPS = {"keep", "replace", "append"}
 _SNACK_OPS  = {"keep", "replace", "append"}
 _FRUIT_OPS  = {"keep", "replace"}
@@ -311,6 +312,10 @@ def merge_day(day: dict, delta: dict, *, recipes_by_name: dict,
       skip     — meal not eaten (主食: nothing)
       replace  — the section is now exactly what the sentence says
       append   — added on top (晚餐 / 零食 only)
+      modify   — 早/午餐 only: the usual list (or the day's current custom
+                 list) minus `remove` plus `add`, resolved by
+                 utils.meal_defaults.modify_meal; stored as a plain custom
+                 list, so nothing downstream learns a new mode
 
     Dinner `recipes` are names, resolved against `recipes_by_name`
     ({name: recipe dict or id}); `plan: true` folds `plan_rids` in. Leftovers
@@ -343,6 +348,26 @@ def merge_day(day: dict, delta: dict, *, recipes_by_name: dict,
             out[skip_key], out[custom_key] = True, []
         elif op == "replace":
             out[skip_key], out[custom_key] = False, _to_ings(section.get("items"))
+        elif op == "modify":
+            zh = MEAL_ZH[sec]
+            # Base: what the day already says this meal was. A custom list is
+            # edited in place (「早餐吃了包子」 then 「还加了个蛋」); 常规 or 没吃
+            # start from the usual list — 「其实喝了咖啡」 after 「没吃早饭」 is
+            # 常规 minus the rest, not a meal of one coffee.
+            base = out[custom_key] if (out[custom_key] and not out[skip_key]) else None
+            if out[skip_key]:
+                notes.append(f"{zh}之前记为没吃，这次按常规基础上改")
+            ings, removed, unmatched = modify_meal(
+                sec, base, section.get("remove") or [], _to_ings(section.get("add")))
+            for w in unmatched:
+                notes.append(f"{zh}里没有「{w}」，没法去掉")
+            if not removed and not _to_ings(section.get("add")):
+                continue                      # nothing resolved: leave the meal as it was
+            if not ings:
+                notes.append(f"{zh}的东西全去掉了，记为没吃")
+                out[skip_key], out[custom_key] = True, []
+            else:
+                out[skip_key], out[custom_key] = False, ings
 
     # 晚餐
     dsec = delta.get("dinner")

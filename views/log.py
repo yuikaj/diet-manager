@@ -23,6 +23,7 @@ from utils.day_merge import (
     day_from_log, deduct_simple, describe_extras, merge_day, to_compute_kwargs,
 )
 from utils.day_parser import describe_delta, parse_day_delta
+from utils.meal_defaults import describe_vs_default
 from views.nutrition import (
     compute_fullday, get_fruits_list, get_kcal_target, recipe_ings_for_two,
 )
@@ -223,10 +224,15 @@ def _confirm_card(p: dict) -> None:
             st.rerun()
 
 
-def _meal_line(label: str, skip: bool, custom: list) -> str:
+def _meal_line(label: str, skip: bool, custom: list, meal: str) -> str:
     if skip:
         return f"{label}：没吃"
     if custom:
+        # 「常规 − 鸡蛋 + 盐水鸭 100 g」 when it is the usual list give or take a
+        # few lines; the whole list only when it is really something else.
+        short = describe_vs_default(meal, custom)
+        if short:
+            return f"{label}：{short}"
         return f"{label}：" + "、".join(f"{i.get('name')} {float(i.get('amount') or 0):g} g" for i in custom)
     return f"{label}：常规"
 
@@ -242,8 +248,8 @@ def _day_so_far(d: date) -> None:
         return
     day = day_from_log(log)
     recipes = {r["id"]: r["name"] for r in get_all_recipes_cached()}
-    lines = [_meal_line("🌅 早餐", day["bfst_skip"], day["bfst_custom_ings"]),
-             _meal_line("☀️ 午餐", day["lunch_skip"], day["lunch_custom_ings"])]
+    lines = [_meal_line("🌅 早餐", day["bfst_skip"], day["bfst_custom_ings"], "breakfast"),
+             _meal_line("☀️ 午餐", day["lunch_skip"], day["lunch_custom_ings"], "lunch")]
     if day["fruits"]:
         lines.append(f"🍎 水果：{'、'.join(day['fruits'])}（各 {day['fruit_g']:g} g）")
     dinner = [recipes.get(r, "?") for r in day["rids"]]
